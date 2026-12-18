@@ -1,0 +1,117 @@
+{
+  "address": "8TpnoV661mP4M9FqebvmoWh1anNsuH9t8uhUdaL4F3Dn",
+  "metadata": {
+    "name": "solmandate",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Solana PDA Mandate Firewall & x402 Anti-Replay Vault for Autonomous AI Agents"
+  },
+  "instructions": [
+    {
+      "name": "initialize_vault",
+      "docs": ["Creates a PolicyVault PDA with per-tx cap, daily cap, human approval threshold, and merchant allowlist."],
+      "accounts": [
+        { "name": "owner", "writable": true, "signer": true },
+        {
+          "name": "vault_pda",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [118, 97, 117, 108, 116] },
+              { "kind": "account", "path": "owner" },
+              { "kind": "account", "path": "agent_signer" },
+              { "kind": "account", "path": "token_mint" }
+            ]
+          }
+        },
+        { "name": "agent_signer" },
+        { "name": "token_mint" },
+        { "name": "system_program", "address": "11111111111111111111111111111111" }
+      ],
+      "args": [
+        { "name": "per_tx_cap", "type": "u64" },
+        { "name": "daily_cap", "type": "u64" },
+        { "name": "require_approval_above", "type": "u64" },
+        { "name": "merchants", "type": { "vec": "pubkey" } }
+      ]
+    },
+    {
+      "name": "update_policy",
+      "docs": ["Updates caps, pause switch, or merchant allowlist. Only callable by vault owner."],
+      "accounts": [
+        { "name": "owner", "signer": true },
+        { "name": "vault_pda", "writable": true }
+      ],
+      "args": [
+        { "name": "per_tx_cap", "type": "u64" },
+        { "name": "daily_cap", "type": "u64" },
+        { "name": "require_approval_above", "type": "u64" },
+        { "name": "paused", "type": "bool" },
+        { "name": "merchants", "type": { "vec": "pubkey" } }
+      ]
+    },
+    {
+      "name": "execute_guarded_pay",
+      "docs": ["Executes an x402/MCP SPL-Token payment if and only if policy caps, quote commitment, allowlist, and PDA anti-replay pass."],
+      "accounts": [
+        { "name": "payer", "writable": true, "signer": true },
+        { "name": "agent_signer", "signer": true },
+        { "name": "vault_pda", "writable": true },
+        { "name": "vault_token_account", "writable": true },
+        { "name": "merchant_token_account", "writable": true },
+        { "name": "merchant" },
+        { "name": "token_mint" },
+        { "name": "receipt_pda", "writable": true },
+        { "name": "token_program" },
+        { "name": "system_program", "address": "11111111111111111111111111111111" },
+        { "name": "human_co_signer", "signer": true, "optional": true }
+      ],
+      "args": [
+        { "name": "invoice_id", "type": { "array": ["u8", 32] } },
+        { "name": "amount", "type": "u64" },
+        { "name": "decimals", "type": "u8" },
+        { "name": "expiry_slot", "type": "u64" },
+        { "name": "quote_commitment", "type": { "array": ["u8", 32] } }
+      ]
+    },
+    {
+      "name": "refund_invoice",
+      "docs": ["Allows the merchant of a paid InvoiceReceipt PDA to refund tokens back to the PolicyVault once."],
+      "accounts": [
+        { "name": "merchant", "signer": true },
+        { "name": "vault_pda", "writable": true },
+        { "name": "vault_token_account", "writable": true },
+        { "name": "merchant_token_account", "writable": true },
+        { "name": "token_mint" },
+        { "name": "receipt_pda", "writable": true },
+        { "name": "token_program" }
+      ],
+      "args": [
+        { "name": "invoice_id", "type": { "array": ["u8", 32] } },
+        { "name": "decimals", "type": "u8" }
+      ]
+    }
+  ],
+  "accounts": [
+    { "name": "PolicyVault", "size": 424 },
+    { "name": "InvoiceReceipt", "size": 176 }
+  ],
+  "errors": [
+    { "code": 6000, "name": "UnauthorizedAgent", "msg": "Agent signer does not match PolicyVault agent_signer" },
+    { "code": 6001, "name": "VaultPaused", "msg": "PolicyVault is paused by owner" },
+    { "code": 6002, "name": "InvalidAmount", "msg": "Payment amount must be greater than zero" },
+    { "code": 6003, "name": "PerTxCapExceeded", "msg": "Payment exceeds PolicyVault per-transaction cap" },
+    { "code": 6004, "name": "HumanApprovalRequired", "msg": "Payment exceeds autonomous threshold and lacks owner co-signature" },
+    { "code": 6005, "name": "MerchantNotAllowed", "msg": "Destination merchant is not in PolicyVault allowlist" },
+    { "code": 6006, "name": "QuoteExpired", "msg": "x402 quote commitment slot has expired" },
+    { "code": 6007, "name": "QuoteCommitmentMismatch", "msg": "Domain-separated quote hash mismatch (bait-and-switch blocked)" },
+    { "code": 6008, "name": "DailyCapExceeded", "msg": "Payment exceeds PolicyVault rolling UTC daily cap" },
+    { "code": 6009, "name": "InvoiceAlreadyPaid", "msg": "InvoiceReceipt PDA already exists (replay attack blocked)" },
+    { "code": 6010, "name": "InvalidTokenAccount", "msg": "Token account mint, owner, or initialized state invalid" },
+    { "code": 6011, "name": "UnauthorizedOwner", "msg": "Signer is not authorized owner/merchant for this operation" },
+    { "code": 6012, "name": "InvoiceAlreadyRefunded", "msg": "InvoiceReceipt has already been refunded" },
+    { "code": 6013, "name": "InvalidPolicyConfig", "msg": "Invalid policy caps or merchant allowlist length (>8)" },
+    { "code": 6014, "name": "InvalidPda", "msg": "Provided PDA does not match canonical seeds" },
+    { "code": 6015, "name": "InvalidDiscriminator", "msg": "Unknown instruction or account discriminator" }
+  ]
+}

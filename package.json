@@ -1,0 +1,22 @@
+{
+  "name": "solmandate",
+  "version": "0.1.0",
+  "description": "Solana PDA Mandate Firewall & x402/MCP Spending Guard for Autonomous AI Agents",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build:sbf": "powershell -ExecutionPolicy Bypass -File scripts/build-sbf.ps1",
+    "test": "node --test test/*.test.mjs",
+    "demo:serve": "node scripts/serve-demo.mjs",
+    "devnet:deploy": "node scripts/deploy-devnet.mjs",
+    "devnet:e2e": "node scripts/run-devnet-e2e.mjs"
+  },
+  "dependencies": {
+    "@solana/spl-token": "^0.4.9",
+    "@solana/web3.js": "^1.98.0",
+    "borsh": "^2.0.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.175.0"
+  }
+}

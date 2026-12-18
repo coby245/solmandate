@@ -1,0 +1,445 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { Keypair, Transaction } from '@solana/web3.js';
+import {
+  DEFAULT_PROGRAM_ID,
+  buildExecuteGuardedPayIx,
+  buildInitializeVaultIx,
+  buildRefundInvoiceIx,
+  buildUpdatePolicyIx,
+  computeQuoteCommitment,
+  decodeInvoiceReceipt,
+  decodeMandateError,
+  decodePolicyVault,
+  deriveReceiptPda,
+  deriveVaultPda,
+} from '../src/sdk.mjs';
+import { LocalMandateSvm, verifyCompiledSbpfBinary } from '../src/local-svm.mjs';
+import { evaluateBirdeyeMcpReport, runPreSignRiskCheck } from '../src/risk-guard.mjs';
+import { createX402Challenge, verifyX402ChallengeBeforeSign } from '../src/x402-firewall.mjs';
+import { handleMcpRequest } from '../mcp/server.mjs';
+
+test('1. Compiled solmandate.so SBPF ELF64 binary & Anchor IDL are valid and consistent', () => {
+  const info = verifyCompiledSbpfBinary();
+  assert.ok(info.size > 10_000 && info.size < 300_000, `Unexpected size: ${info.size}`);
+  assert.equal(info.sha256.length, 64);
+
+  const idl = JSON.parse(fs.readFileSync(path.resolve('idl/solmandate.json'), 'utf8'));
+  assert.equal(idl.address, DEFAULT_PROGRAM_ID.toBase58());
+  assert.equal(idl.instructions.length, 4);
+  assert.equal(idl.errors.length, 16);
+});
+
+test('2. Full PolicyVault PDA lifecycle: valid x402 pay, 6 attack blocks, dual-sign, UTC rollover & atomic refund', () => {
+  const svm = new LocalMandateSvm();
+  const owner = Keypair.generate();
+  const agent = Keypair.generate();
+  const facilitator = Keypair.generate();
+  const merchant = Keypair.generate();
+  const stranger = Keypair.generate();
+  const mint = Keypair.generate().publicKey;
+
+  const [vaultPda] = deriveVaultPda(owner.publicKey, agent.publicKey, mint);
+  const vaultAta = Keypair.generate().publicKey;
+  const merchantAta = Keypair.generate().publicKey;
+  const strangerAta = Keypair.generate().publicKey;
+
+  // Initialize vault: perTx=5 USDC, daily=10 USDC, autoLimit=3 USDC
+  const initRes = svm.executeTransaction(
+    new Transaction().add(
+      buildInitializeVaultIx({
+        owner: owner.publicKey,
+        agentSigner: agent.publicKey,
+        tokenMint: mint,
+        perTxCap: 5_000_000n,
+        dailyCap: 10_000_000n,
+        requireApprovalAbove: 3_000_000n,
+        merchants: [merchant.publicKey],
+      })
+    ),
+    [owner]
+  );
+  assert.equal(initRes.ok, true);
+
+  svm.createSplTokenAccount(vaultAta, mint, vaultPda, 50_000_000n);
+  svm.createSplTokenAccount(merchantAta, mint, merchant.publicKey, 0n);
+  svm.createSplTokenAccount(strangerAta, mint, stranger.publicKey, 0n);
+
+  const expirySlot = svm.slot + 500n;
+
+  // A. Valid autonomous 1.50 USDC x402 payment with separate facilitator fee-payer!
+  const pay1 = svm.executeTransaction(
+    new Transaction().add(
+      buildExecuteGuardedPayIx({
+        payer: facilitator.publicKey,
+        agentSigner: agent.publicKey,
+        vaultPda,
+        vaultTokenAccount: vaultAta,
+        merchantTokenAccount: merchantAta,
+        merchant: merchant.publicKey,
+        tokenMint: mint,
+        invoiceId: 'inv-001',
+        amount: 1_500_000n,
+        expirySlot,
+      })
+    ),
+    [facilitator, agent]
+  );
+  assert.equal(pay1.ok, true);
+  assert.equal(svm.getSplTokenBalance(vaultAta), 48_500_000n);
+  assert.equal(svm.getSplTokenBalance(merchantAta), 1_500_000n);
+
+  // B. Replay same invoice_id -> blocked with #6009 InvoiceAlreadyPaid
+  const replay = svm.executeTransaction(
+    new Transaction().add(
+      buildExecuteGuardedPayIx({
+        payer: facilitator.publicKey,
+        agentSigner: agent.publicKey,
+        vaultPda,
+        vaultTokenAccount: vaultAta,
+        merchantTokenAccount: merchantAta,
+        merchant: merchant.publicKey,
+        tokenMint: mint,
+        invoiceId: 'inv-001',
+        amount: 1_500_000n,
+        expirySlot,
+      })
+    ),
+    [facilitator, agent]
+  );
+  assert.equal(replay.ok, false);
+  assert.equal(replay.errorCode, 6009);
+  assert.equal(decodeMandateError(replay.logs.join('\n'))?.name, 'InvoiceAlreadyPaid');
+
+  // C. Over per-tx cap (50 USDC) -> #6003 PerTxCapExceeded
+  const overCap = svm.executeTransaction(
+    new Transaction().add(
+      buildExecuteGuardedPayIx({
+        payer: agent.publicKey,
+        agentSigner: agent.publicKey,
+        vaultPda,
+        vaultTokenAccount: vaultAta,
+        merchantTokenAccount: merchantAta,
+        merchant: merchant.publicKey,
+        tokenMint: mint,
+        invoiceId: 'inv-overcap',
+        amount: 50_000_000n,
+        expirySlot,
+      })
+    ),
+    [agent]
+  );
+  assert.equal(overCap.errorCode, 6003);
+
+  // D. Stranger wallet drain -> #6005 MerchantNotAllowed
+  const strangerDrain = svm.executeTransaction(
+    new Transaction().add(
+      buildExecuteGuardedPayIx({
+        payer: agent.publicKey,
+        agentSigner: agent.publicKey,
+        vaultPda,
+        vaultTokenAccount: vaultAta,
+        merchantTokenAccount: strangerAta,
+        merchant: stranger.publicKey,
+        tokenMint: mint,
+        invoiceId: 'inv-stranger',
+        amount: 1_000_000n,
+        expirySlot,
+      })
+    ),
+    [agent]
+  );
+  assert.equal(strangerDrain.errorCode, 6005);
+
+  // E. Allowlisted merchant pubkey + spoofed stranger ATA -> #6010 InvalidTokenAccount
+  const ataSpoof = svm.executeTransaction(
+    new Transaction().add(
+      buildExecuteGuardedPayIx({
+        payer: agent.publicKey,
+        agentSigner: agent.publicKey,
+        vaultPda,
+        vaultTokenAccount: vaultAta,
+        merchantTokenAccount: strangerAta,
+        merchant: merchant.publicKey,
+        tokenMint: mint,
+        invoiceId: 'inv-spoof',
+        amount: 1_000_000n,
+        expirySlot,
+      })
+    ),
+    [agent]
+  );
+  assert.equal(ataSpoof.errorCode, 6010);
+
+  // F. Bait-and-switch 402 quote tamper -> #6007 QuoteCommitmentMismatch
+  const fakeQuote = computeQuoteCommitment({
+    vaultPda,
+    invoiceId: 'inv-tamper',
+    merchant: merchant.publicKey,
+    tokenMint: mint,
+    amount: 1_000_000n,
+    expirySlot,
+  });
+  const quoteTamper = svm.executeTransaction(
+    new Transaction().add(
+      buildExecuteGuardedPayIx({
+        payer: agent.publicKey,
+        agentSigner: agent.publicKey,
+        vaultPda,
+        vaultTokenAccount: vaultAta,
+        merchantTokenAccount: merchantAta,
+        merchant: merchant.publicKey,
+        tokenMint: mint,
+        invoiceId: 'inv-tamper',
+        amount: 2_500_000n,
+        expirySlot,
+        quoteCommitment: fakeQuote,
+      })
+    ),
+    [agent]
+  );
+  assert.equal(quoteTamper.errorCode, 6007);
+
+  // G. Above autonomous threshold (4.00 USDC > 3.00 USDC) without human co-sign -> #6004 HumanApprovalRequired
+  const noCoSign = svm.executeTransaction(
+    new Transaction().add(
+      buildExecuteGuardedPayIx({
+        payer: agent.publicKey,
+        agentSigner: agent.publicKey,
+        vaultPda,
+        vaultTokenAccount: vaultAta,
+        merchantTokenAccount: merchantAta,
+        merchant: merchant.publicKey,
+        tokenMint: mint,
+        invoiceId: 'inv-large',
+        amount: 4_000_000n,
+        expirySlot,
+      })
+    ),
+    [agent]
+  );
+  assert.equal(noCoSign.errorCode, 6004);
+
+  // H. Same 4.00 USDC WITH human owner co-signature -> PASS! (Total spent today = 5.50 USDC)
+  const withCoSign = svm.executeTransaction(
+    new Transaction().add(
+      buildExecuteGuardedPayIx({
+        payer: agent.publicKey,
+        agentSigner: agent.publicKey,
+        vaultPda,
+        vaultTokenAccount: vaultAta,
+        merchantTokenAccount: merchantAta,
+        merchant: merchant.publicKey,
+        tokenMint: mint,
+        invoiceId: 'inv-large',
+        amount: 4_000_000n,
+        expirySlot,
+        humanCoSigner: owner.publicKey,
+      })
+    ),
+    [agent, owner]
+  );
+  assert.equal(withCoSign.ok, true);
+
+  // I. Spend 5.00 USDC (5.50 + 5.00 = 10.50 > 10.00 dailyCap) -> #6008 DailyCapExceeded
+  const overDaily = svm.executeTransaction(
+    new Transaction().add(
+      buildExecuteGuardedPayIx({
+        payer: agent.publicKey,
+        agentSigner: agent.publicKey,
+        vaultPda,
+        vaultTokenAccount: vaultAta,
+        merchantTokenAccount: merchantAta,
+        merchant: merchant.publicKey,
+        tokenMint: mint,
+        invoiceId: 'inv-daily-exceed',
+        amount: 5_000_000n,
+        expirySlot,
+        humanCoSigner: owner.publicKey,
+      })
+    ),
+    [agent, owner]
+  );
+  assert.equal(overDaily.errorCode, 6008);
+
+  // J. Advance UTC clock by +86,401 seconds (next UTC day) -> daily allowance resets & 2.00 USDC passes!
+  svm.advanceClock({ seconds: 86_401n });
+  const nextDayPay = svm.executeTransaction(
+    new Transaction().add(
+      buildExecuteGuardedPayIx({
+        payer: agent.publicKey,
+        agentSigner: agent.publicKey,
+        vaultPda,
+        vaultTokenAccount: vaultAta,
+        merchantTokenAccount: merchantAta,
+        merchant: merchant.publicKey,
+        tokenMint: mint,
+        invoiceId: 'inv-day2',
+        amount: 2_000_000n,
+        expirySlot,
+      })
+    ),
+    [agent]
+  );
+  assert.equal(nextDayPay.ok, true);
+
+  // K. Owner pauses vault -> #6001 VaultPaused
+  svm.executeTransaction(
+    new Transaction().add(
+      buildUpdatePolicyIx({
+        owner: owner.publicKey,
+        vaultPda,
+        perTxCap: 5_000_000n,
+        dailyCap: 10_000_000n,
+        requireApprovalAbove: 3_000_000n,
+        paused: true,
+        merchants: [merchant.publicKey],
+      })
+    ),
+    [owner]
+  );
+  const pausedPay = svm.executeTransaction(
+    new Transaction().add(
+      buildExecuteGuardedPayIx({
+        payer: agent.publicKey,
+        agentSigner: agent.publicKey,
+        vaultPda,
+        vaultTokenAccount: vaultAta,
+        merchantTokenAccount: merchantAta,
+        merchant: merchant.publicKey,
+        tokenMint: mint,
+        invoiceId: 'inv-paused',
+        amount: 1_000_000n,
+        expirySlot,
+      })
+    ),
+    [agent]
+  );
+  assert.equal(pausedPay.errorCode, 6001);
+
+  // L. Merchant refunds inv-001 once -> PASS; second refund -> #6012 InvoiceAlreadyRefunded
+  const refund1 = svm.executeTransaction(
+    new Transaction().add(
+      buildRefundInvoiceIx({
+        merchant: merchant.publicKey,
+        vaultPda,
+        vaultTokenAccount: vaultAta,
+        merchantTokenAccount: merchantAta,
+        tokenMint: mint,
+        invoiceId: 'inv-001',
+      })
+    ),
+    [merchant]
+  );
+  assert.equal(refund1.ok, true);
+
+  const [rcpt1] = deriveReceiptPda(vaultPda, 'inv-001');
+  const decodedRcpt = decodeInvoiceReceipt(svm.getAccountInfo(rcpt1).data);
+  assert.equal(decodedRcpt.refunded, true);
+
+  const refund2 = svm.executeTransaction(
+    new Transaction().add(
+      buildRefundInvoiceIx({
+        merchant: merchant.publicKey,
+        vaultPda,
+        vaultTokenAccount: vaultAta,
+        merchantTokenAccount: merchantAta,
+        tokenMint: mint,
+        invoiceId: 'inv-001',
+      })
+    ),
+    [merchant]
+  );
+  assert.equal(refund2.errorCode, 6012);
+
+  const decodedVault = decodePolicyVault(svm.getAccountInfo(vaultPda).data);
+  assert.equal(decodedVault.txCount, 3n);
+  assert.equal(decodedVault.spentToday, 2_000_000n);
+});
+
+test('3. Birdeye MCP + Solscan Risk Guard & x402 pre-flight firewall block toxic tokens and drift', async () => {
+  const toxic = evaluateBirdeyeMcpReport(
+    {
+      address: 'FakeMint1111111111111111111111111111111111',
+      freezeable: true,
+      liquidityUsd: 250,
+      priceUsd: 1.0,
+    },
+    { quotedTokenPriceUsd: 1.12 }
+  );
+  assert.equal(toxic.allowed, false);
+  assert.ok(toxic.riskScore >= 50);
+  assert.equal(toxic.reasons.length, 3);
+
+  const owner = Keypair.generate().publicKey.toBase58();
+  const agent = Keypair.generate().publicKey.toBase58();
+  const merchant = Keypair.generate().publicKey.toBase58();
+  const mint = '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU';
+  const [vaultPda] = deriveVaultPda(owner, agent, mint);
+
+  const challenge = createX402Challenge({
+    invoiceId: 'inv-birdeye-check',
+    merchant,
+    merchantTokenAccount: Keypair.generate().publicKey.toBase58(),
+    tokenMint: mint,
+    amount: 1_500_000n,
+    expirySlot: 900_000,
+    resourceUri: 'https://api.birdeye.so/x402/token-overview',
+  });
+
+  const cleanCheck = await verifyX402ChallengeBeforeSign({
+    challenge,
+    vaultPda: vaultPda.toBase58(),
+    currentSlot: 899_500,
+    birdeyeReport: { address: mint, liquidityUsd: 5_000_000, priceUsd: 1.0, freezeable: true },
+    vaultState: {
+      paused: false,
+      tokenMint: mint,
+      merchants: [merchant],
+      perTxCap: 5_000_000n,
+      dailyCap: 20_000_000n,
+      requireApprovalAbove: 3_000_000n,
+      spentToday: 0n,
+    },
+  });
+  assert.equal(cleanCheck.ok, true);
+  assert.equal(cleanCheck.quoteCommitmentHex.length, 64);
+});
+
+test('4. SolMandate MCP Server JSON-RPC tools respond cleanly', async () => {
+  const init = await handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'initialize' });
+  assert.equal(init.result.serverInfo.name, 'solmandate-mcp');
+
+  const list = await handleMcpRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+  assert.equal(list.result.tools.length, 4);
+
+  const owner = Keypair.generate().publicKey.toBase58();
+  const agent = Keypair.generate().publicKey.toBase58();
+  const mint = Keypair.generate().publicKey.toBase58();
+  const callRes = await handleMcpRequest({
+    jsonrpc: '2.0',
+    id: 3,
+    method: 'tools/call',
+    params: {
+      name: 'solmandate_derive_pdas',
+      arguments: { owner, agentSigner: agent, tokenMint: mint, invoiceId: 'inv-mcp-1' },
+    },
+  });
+  const parsed = JSON.parse(callRes.result.content[0].text);
+  assert.ok(parsed.vaultPda);
+  assert.ok(parsed.receiptPda);
+});
+
+test('5. Live Solana Devnet deployment & E2E evidence files are complete and consistent', () => {
+  const dep = JSON.parse(fs.readFileSync(path.resolve('docs/devnet-deployment.json'), 'utf8'));
+  const ev = JSON.parse(fs.readFileSync(path.resolve('docs/devnet-evidence.json'), 'utf8'));
+
+  assert.equal(dep.programId, DEFAULT_PROGRAM_ID.toBase58());
+  assert.equal(ev.programId, DEFAULT_PROGRAM_ID.toBase58());
+  assert.equal(ev.blockedAttackSimulations.length, 5);
+  assert.ok(ev.blockedAttackSimulations.every((a) => a.blocked === true));
+  assert.equal(ev.finalVaultBalanceAtomic, '46000000');
+  assert.equal(ev.decodedReceipt1.refunded, true);
+});

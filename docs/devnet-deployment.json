@@ -1,0 +1,12 @@
+{
+  "deployedAt": "2026-12-18T04:32:41.998Z",
+  "cluster": "devnet",
+  "programId": "8TpnoV661mP4M9FqebvmoWh1anNsuH9t8uhUdaL4F3Dn",
+  "programDataAddress": "DCHM3FF1SdRr9cbVNmPnnaT39H9W9wYHSgMd32d3rTQp",
+  "deployer": "DcQuekXfLjnCjh8frr3UxdPbtXoqtQ2tz8S6QgnRg8m7",
+  "deploySignature": "4G4gKtTrfJQy7bwpTaP1BwgeVKfVpdq94NytURqgX2aGQjTKQKhadsNRA9zJX7aXeeY5ajzwwPqw7S2EDgDffXKm",
+  "solscanTx": "https://solscan.io/tx/4G4gKtTrfJQy7bwpTaP1BwgeVKfVpdq94NytURqgX2aGQjTKQKhadsNRA9zJX7aXeeY5ajzwwPqw7S2EDgDffXKm?cluster=devnet",
+  "solscanProgram": "https://solscan.io/account/8TpnoV661mP4M9FqebvmoWh1anNsuH9t8uhUdaL4F3Dn?cluster=devnet",
+  "binarySize": 119240,
+  "binarySha256": "675b2c1a8380c4ba53cda51651c96b8b32af2cca81cdc126368806638f4817c3"
+}

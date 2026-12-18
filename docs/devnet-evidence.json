@@ -1,0 +1,94 @@
+{
+  "generatedAt": "2026-12-18T04:33:18.977Z",
+  "cluster": "devnet",
+  "rpcUrl": "https://api.devnet.solana.com",
+  "programId": "8TpnoV661mP4M9FqebvmoWh1anNsuH9t8uhUdaL4F3Dn",
+  "owner": "DcQuekXfLjnCjh8frr3UxdPbtXoqtQ2tz8S6QgnRg8m7",
+  "agentSigner": "Ewd5kNw9yKp5YNsevjBqfn93aAxDA4q6JAKosamtzdhx",
+  "merchant": "e9jFjGxMeF8xso1u3i4UZj1V7vQYqqYFaygvucCTNqW",
+  "tokenMint": "FXppQu583Ur4Y2kczYqs9fbDiNaWC8WEvdNqUnhGfpv9",
+  "vaultPda": "GPY99bXTfSnS7cPbge8ZSvHdEK5cjGYLRu54Jte4t8Fu",
+  "vaultTokenAccount": "A4P8hpKAJZqzbByXEvzsCsq8giPnM6U1uAU9VDGYTDMf",
+  "receipt1Pda": "5yHAMCqUbR167cypfR4t2eqcq43xmMzLLm7JXiHZp4R6",
+  "transactions": {
+    "initializeVault": {
+      "sig": "32ADmKJtwmW4HAkLSsHPuYUmNYuZgE2JCjsvmqdUnmKarSJHPELnz7xqf8UzrhixBwGPYXMZ5tX5J6M3N6aHN1c",
+      "solscan": "https://solscan.io/tx/32ADmKJtwmW4HAkLSsHPuYUmNYuZgE2JCjsvmqdUnmKarSJHPELnz7xqf8UzrhixBwGPYXMZ5tX5J6M3N6aHN1c?cluster=devnet"
+    },
+    "guardedPay1_5Usdc": {
+      "sig": "4nMqCMPsUKmpgcRc4kQw9H7dK2P9dbqkTF421T8wdMQkFDcHxJA9gm78aq9Nez4N1u1Y76HneGd5AWeKB7uQTnvy",
+      "solscan": "https://solscan.io/tx/4nMqCMPsUKmpgcRc4kQw9H7dK2P9dbqkTF421T8wdMQkFDcHxJA9gm78aq9Nez4N1u1Y76HneGd5AWeKB7uQTnvy?cluster=devnet"
+    },
+    "humanCoSigned4Usdc": {
+      "sig": "3s2GPNJRffw5RYC6xFbFg8ccKzU6iaH16QCjTxkumfcqKYrHqnewFhQh3LoL44WnjMn5ii9B6fRPHxy1jPNXV6GE",
+      "solscan": "https://solscan.io/tx/3s2GPNJRffw5RYC6xFbFg8ccKzU6iaH16QCjTxkumfcqKYrHqnewFhQh3LoL44WnjMn5ii9B6fRPHxy1jPNXV6GE?cluster=devnet"
+    },
+    "merchantRefund1_5Usdc": {
+      "sig": "3JudZE1TF4q2CCL1V4p7EncHzzJ6hGnNuMx23HV7TFPAnX3zwCyAQWuifXycXUV4uZULMYwFgZrwo3fiVcKEeaHo",
+      "solscan": "https://solscan.io/tx/3JudZE1TF4q2CCL1V4p7EncHzzJ6hGnNuMx23HV7TFPAnX3zwCyAQWuifXycXUV4uZULMYwFgZrwo3fiVcKEeaHo?cluster=devnet"
+    }
+  },
+  "blockedAttackSimulations": [
+    {
+      "label": "x402 Replay Invoice Attack",
+      "blocked": true,
+      "errorCode": 6009,
+      "errorName": "InvoiceAlreadyPaid"
+    },
+    {
+      "label": "50 USDC Runaway Loop Over-Cap",
+      "blocked": true,
+      "errorCode": 6003,
+      "errorName": "PerTxCapExceeded"
+    },
+    {
+      "label": "Prompt-Injected Stranger Wallet Drain",
+      "blocked": true,
+      "errorCode": 6005,
+      "errorName": "MerchantNotAllowed"
+    },
+    {
+      "label": "x402 Bait-and-Switch Quote Tamper (1.0 -> 2.5 USDC)",
+      "blocked": true,
+      "errorCode": 6007,
+      "errorName": "QuoteCommitmentMismatch"
+    },
+    {
+      "label": "4.00 USDC Autonomous Spend Above 3.00 USDC Threshold (No Human Co-Sign)",
+      "blocked": true,
+      "errorCode": 6004,
+      "errorName": "HumanApprovalRequired"
+    }
+  ],
+  "finalVaultBalanceAtomic": "46000000",
+  "decodedVault": {
+    "bump": 253,
+    "paused": false,
+    "merchantCount": 1,
+    "owner": "DcQuekXfLjnCjh8frr3UxdPbtXoqtQ2tz8S6QgnRg8m7",
+    "agentSigner": "Ewd5kNw9yKp5YNsevjBqfn93aAxDA4q6JAKosamtzdhx",
+    "tokenMint": "FXppQu583Ur4Y2kczYqs9fbDiNaWC8WEvdNqUnhGfpv9",
+    "perTxCap": "5000000",
+    "dailyCap": "20000000",
+    "requireApprovalAbove": "3000000",
+    "spentToday": "5500000",
+    "dayIndex": "20805",
+    "totalSpent": "5500000",
+    "txCount": "2",
+    "merchants": [
+      "e9jFjGxMeF8xso1u3i4UZj1V7vQYqqYFaygvucCTNqW"
+    ]
+  },
+  "decodedReceipt1": {
+    "bump": 255,
+    "refunded": true,
+    "vault": "GPY99bXTfSnS7cPbge8ZSvHdEK5cjGYLRu54Jte4t8Fu",
+    "merchant": "e9jFjGxMeF8xso1u3i4UZj1V7vQYqqYFaygvucCTNqW",
+    "invoiceIdHex": "059111a9d4e72a0aa1342174a5f921ec09629e6ad3db8e9239172db7e3d3c616",
+    "quoteCommitmentHex": "9b4cec0930d00fb1e6172f17d2bee15e60aa0e1d2aa6290e46a284e650555f52",
+    "amount": "1500000",
+    "paidAtSlot": "534301576",
+    "paidAtTs": "1797568393",
+    "refundedAtTs": "1797568397"
+  }
+}

@@ -1,0 +1,11 @@
+node_modules/
+.keys/
+.toolchain/
+.wrangler/
+wrangler.jsonc
+pnpm-workspace.yaml
+.npmrc
+target/
+*.log
+.env
+videos/out/

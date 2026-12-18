@@ -1,0 +1,17 @@
+[package]
+name = "solmandate"
+version = "0.1.0"
+edition = "2021"
+description = "Solana PDA Mandate Firewall & x402 Anti-Replay Vault for Autonomous AI Agents"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[features]
+no-entrypoint = []
+custom-heap = []
+custom-panic = []
+
+[dependencies]
+solana-program = "=2.1.11"

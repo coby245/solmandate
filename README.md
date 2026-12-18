@@ -1,0 +1,89 @@
+# SolMandate — Solana PDA Mandate Firewall & x402/MCP Spending Guard
+
+> **Superteam Vietnam — Build Station: Winter Challenge (Dec 1, 2026 – Jan 16, 2027)**
+> Tracks targeted: **Open Track** · **Constructors' Award (Developer Tooling)** · **Fastest Lap (Best Integration: Birdeye MCP + Solscan API)**
+>
+> - **Live Interactive Judge Cockpit**: https://solmandate.pages.dev
+> - **Pitch Deck (6 Slides)**: https://solmandate.pages.dev/pitch-deck.html
+> - **Solana Devnet Program (`SBPFv3`)**: [`8TpnoV661mP4M9FqebvmoWh1anNsuH9t8uhUdaL4F3Dn`](https://solscan.io/account/8TpnoV661mP4M9FqebvmoWh1anNsuH9t8uhUdaL4F3Dn?cluster=devnet)
+
+**SolMandate** gives autonomous AI agents an **on-chain allowance — never a blank check**. Instead of handing an MCP or x402 agent a raw Solana keypair that one hallucinated retry loop or prompt injection can drain in seconds, SolMandate locks SPL USDC inside a deterministic **`PolicyVault` PDA** on Solana SBPF and enforces every spending rule on-chain before a single token moves.
+
+---
+
+## Key Capabilities
+
+1. **On-Chain SBPF `PolicyVault` PDA (`424` bytes, Anchor-compatible 8-byte discriminators + IDL)**:
+   - `per_tx_cap`: Hard ceiling per transaction (`#6003 PerTxCapExceeded`).
+   - `daily_cap`: Rolling UTC day allowance (`unix_timestamp / 86400`) with automatic midnight UTC rollover (`#6008 DailyCapExceeded`).
+   - `require_approval_above`: Autonomous threshold — agent signs alone up to threshold (e.g. `≤ 3.00 USDC`), while larger payments require atomic **Human Owner Ed25519 co-signature** (`#6004 HumanApprovalRequired`).
+   - `merchant_allowlist` + **Strict SPL Token Account Owner Verification**: Blocks prompt-injected drain addresses (`#6005 MerchantNotAllowed`) AND blocks allowlisted-pubkey + spoofed-stranger-ATA substitution attacks (`#6010 InvalidTokenAccount`).
+   - `paused`: Emergency owner kill-switch (`#6001 VaultPaused`).
+2. **Solana-Native `O(1)` Anti-Replay via `InvoiceReceipt` PDA (`176` bytes)**:
+   - Derives `["receipt", vault_pda, sha256(invoice_id)]` for every x402 invoice. Any duplicate or retried settlement fails deterministically at the Solana runtime (`#6009 InvoiceAlreadyPaid`) — zero off-chain database required.
+3. **Domain-Separated x402 Quote Commitment (`solmandate-quote-v1`)**:
+   - Binds `(program_id, vault_pda, invoice_id, merchant, token_mint, amount, expiry_slot)` via SHA-256 so a malicious HTTP 402 server cannot bait-and-switch the price or replay quotes across vaults (`#6007 QuoteCommitmentMismatch`, `#6006 QuoteExpired`).
+4. **Facilitator Gas Sponsorship + Atomic Refunds**:
+   - Separates `payer` (SOL gas/rent sponsor) from `agent_signer`, and supports one-time merchant refunds via `refund_invoice` (`#6012 InvoiceAlreadyRefunded` prevents double-refunds).
+5. **Birdeye MCP + Solscan API Pre-Sign Risk Guard & Drop-In MCP Server**:
+   - `src/risk-guard.mjs` checks Birdeye liquidity, oracle price drift, freeze authority, and Solscan token metadata before signing.
+   - `mcp/server.mjs` exposes JSON-RPC 2.0 MCP tools (`solmandate_derive_pdas`, `solmandate_check_risk`, `solmandate_verify_x402_quote`, `solmandate_list_errors`) for Claude, Codex, Cursor, and Solana AI agents.
+
+---
+
+## Project Layout
+
+```text
+solmandate/
+├── programs/solmandate/      # Rust SBPF Solana program (compiles to ~124 KB solmandate.so)
+├── idl/solmandate.json       # Anchor v0.30+ compatible IDL (instructions, accounts, errors 6000..6015)
+├── src/
+│   ├── sdk.mjs               # PDA derivations, QuoteCommitment SHA-256, instruction builders & decoders
+│   ├── risk-guard.mjs        # Birdeye MCP / Data API + Solscan v2 pre-sign risk firewall
+│   ├── x402-firewall.mjs     # HTTP 402 Solana SPL challenge generator & pre-flight verifier
+│   └── local-svm.mjs         # Deterministic Solana Transaction & 424-byte PDA executor + ELF verifier
+├── mcp/server.mjs            # Model Context Protocol (MCP) JSON-RPC 2.0 server
+├── public/
+│   ├── index.html            # Interactive Judge Cockpit Dashboard
+│   └── pitch-deck.html       # 6-slide Winter Challenge Pitch Deck
+├── scripts/
+│   ├── build-sbf.ps1         # Windows-native Anza platform-tools v1.59 sbpfv3-solana-solana builder
+│   ├── deploy-devnet.mjs     # Pure Node.js Upgradeable BPF Loader deployer (no WSL/solana-cli needed)
+│   ├── run-devnet-e2e.mjs    # Live Solana Devnet E2E proof & Solscan evidence generator
+│   └── serve-demo.mjs        # Local Judge Cockpit server (http://localhost:4402)
+└── test/solmandate.test.mjs  # End-to-end automated verification suite
+```
+
+---
+
+## Quick Start
+
+```powershell
+# 1. Run automated E2E + security tests
+pnpm test
+
+# 2. Rebuild Solana SBPF binary (target/deploy/solmandate.so)
+pnpm run build:sbf
+
+# 3. Launch Interactive Judge Cockpit & Pitch Deck (http://localhost:4402)
+pnpm run demo:serve
+```
+
+### Live Solana Devnet Proof (`solana-core 4.5.0` · SBPFv3)
+
+- **Program ID (`sbpfv3-solana-solana`, `119,240` B, SHA-256 `675b2c1a...4817c3`)**: [`8TpnoV661mP4M9FqebvmoWh1anNsuH9t8uhUdaL4F3Dn`](https://solscan.io/account/8TpnoV661mP4M9FqebvmoWh1anNsuH9t8uhUdaL4F3Dn?cluster=devnet)
+- **Deploy Tx**: [`4G4gKtTrfJQy7bwpTaP1BwgeVKfVpdq94NytURqgX2aGQjTKQKhadsNRA9zJX7aXeeY5ajzwwPqw7S2EDgDffXKm`](https://solscan.io/tx/4G4gKtTrfJQy7bwpTaP1BwgeVKfVpdq94NytURqgX2aGQjTKQKhadsNRA9zJX7aXeeY5ajzwwPqw7S2EDgDffXKm?cluster=devnet)
+- **Live `PolicyVault` PDA**: [`GPY99bXTfSnS7cPbge8ZSvHdEK5cjGYLRu54Jte4t8Fu`](https://solscan.io/account/GPY99bXTfSnS7cPbge8ZSvHdEK5cjGYLRu54Jte4t8Fu?cluster=devnet)
+- **Live `InvoiceReceipt` PDA (`O(1)` Anti-Replay)**: [`5yHAMCqUbR167cypfR4t2eqcq43xmMzLLm7JXiHZp4R6`](https://solscan.io/account/5yHAMCqUbR167cypfR4t2eqcq43xmMzLLm7JXiHZp4R6?cluster=devnet)
+- **Verified Devnet Transactions (`docs/devnet-evidence.json`)**:
+  1. `initialize_vault`: [`32ADmKJtwmW4HAkLSsHPuYUmNYuZgE2JCjsvmqdUnmKarSJHPELnz7xqf8UzrhixBwGPYXMZ5tX5J6M3N6aHN1c`](https://solscan.io/tx/32ADmKJtwmW4HAkLSsHPuYUmNYuZgE2JCjsvmqdUnmKarSJHPELnz7xqf8UzrhixBwGPYXMZ5tX5J6M3N6aHN1c?cluster=devnet)
+  2. `execute_guarded_pay` (`1.50 USDC` autonomous x402 call): [`4nMqCMPsUKmpgcRc4kQw9H7dK2P9dbqkTF421T8wdMQkFDcHxJA9gm78aq9Nez4N1u1Y76HneGd5AWeKB7uQTnvy`](https://solscan.io/tx/4nMqCMPsUKmpgcRc4kQw9H7dK2P9dbqkTF421T8wdMQkFDcHxJA9gm78aq9Nez4N1u1Y76HneGd5AWeKB7uQTnvy?cluster=devnet)
+  3. `execute_guarded_pay` (`4.00 USDC` with Human Owner Ed25519 co-signature): [`3s2GPNJRffw5RYC6xFbFg8ccKzU6iaH16QCjTxkumfcqKYrHqnewFhQh3LoL44WnjMn5ii9B6fRPHxy1jPNXV6GE`](https://solscan.io/tx/3s2GPNJRffw5RYC6xFbFg8ccKzU6iaH16QCjTxkumfcqKYrHqnewFhQh3LoL44WnjMn5ii9B6fRPHxy1jPNXV6GE?cluster=devnet)
+  4. `refund_invoice` (`1.50 USDC` atomic merchant refund -> final Vault balance `46.00 USDC`): [`3JudZE1TF4q2CCL1V4p7EncHzzJ6hGnNuMx23HV7TFPAnX3zwCyAQWuifXycXUV4uZULMYwFgZrwo3fiVcKEeaHo`](https://solscan.io/tx/3JudZE1TF4q2CCL1V4p7EncHzzJ6hGnNuMx23HV7TFPAnX3zwCyAQWuifXycXUV4uZULMYwFgZrwo3fiVcKEeaHo?cluster=devnet)
+  5. **5/5 Devnet Attack Simulations Blocked Fail-Closed**: `#6009 InvoiceAlreadyPaid`, `#6003 PerTxCapExceeded`, `#6005 MerchantNotAllowed`, `#6007 QuoteCommitmentMismatch`, `#6004 HumanApprovalRequired`.
+
+---
+
+## License
+
+MIT

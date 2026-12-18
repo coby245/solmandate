@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SolMandate — Pitch Deck (Superteam Vietnam Winter Challenge)</title>
+  <style>
+    :root {
+      --bg: #080b12;
+      --card: #101726;
+      --border: #263452;
+      --text: #eef3ff;
+      --muted: #98a9ce;
+      --green: #14f195;
+      --purple: #9945ff;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 36px 20px;
+    }
+    .deck { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; }
+    .slide {
+      background: linear-gradient(160deg, #101726, #0c1220);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 38px 44px;
+      position: relative;
+    }
+    .slide-num {
+      position: absolute;
+      top: 22px;
+      right: 28px;
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 700;
+      letter-spacing: 0.08em;
+    }
+    .kicker {
+      color: var(--green);
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      margin-bottom: 10px;
+    }
+    h1 { font-size: 36px; line-height: 1.15; margin-bottom: 14px; }
+    h2 { font-size: 26px; line-height: 1.22; margin-bottom: 16px; }
+    p, li { color: #d3def7; font-size: 15px; line-height: 1.6; }
+    ul { padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+    .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 14px; }
+    @media (max-width: 720px) { .cols { grid-template-columns: 1fr; } }
+    .box {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+    }
+    .box h3 { font-size: 16px; color: var(--green); margin-bottom: 8px; }
+    .highlight { color: var(--green); font-weight: 700; }
+    code { font-family: Consolas, monospace; color: #d4b2ff; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="deck">
+    <section class="slide">
+      <div class="slide-num">01 / 06</div>
+      <div class="kicker">Build Station: Winter Challenge · Transfer Builder / Developer Tooling</div>
+      <h1>SolMandate</h1>
+      <p style="font-size:19px;color:#fff;margin-bottom:14px">
+        On-Chain Solana PDA Mandate Firewall &amp; x402/MCP Spending Guard for Autonomous AI Agents.
+      </p>
+      <p style="color:var(--muted)">
+        Give AI agents an allowance — never a blank check. Enforced deterministically on Solana SBPF before a single SPL USDC token moves.
+      </p>
+    </section>
+
+    <section class="slide">
+      <div class="slide-num">02 / 06</div>
+      <div class="kicker">1 · Problem &amp; Solution</div>
+      <h2>AI Agents Need Wallets — Raw Keypairs Drain in Seconds</h2>
+      <div class="cols">
+        <div class="box">
+          <h3 style="color:#ff5c7c">The 4 Real Agent Drain Failures</h3>
+          <ul>
+            <li><strong>Runaway Retry Loops:</strong> One hallucinated while-loop drains 100% of an agent's hot wallet on metered x402 APIs.</li>
+            <li><strong>Prompt Injection:</strong> Untrusted web/MCP data hijacks the recipient address to an attacker wallet.</li>
+            <li><strong>402 Bait-and-Switch Quotes:</strong> Server quotes 0.50 USDC, swaps to 5.00 USDC at settlement.</li>
+            <li><strong>Invoice Replay:</strong> Re-charging a settled x402 invoice ID twice across worker retries.</li>
+          </ul>
+        </div>
+        <div class="box">
+          <h3>SolMandate On-Chain Architecture</h3>
+          <ul>
+            <li><strong>PolicyVault PDA:</strong> Locks SPL USDC under 4 hard rules: <code>per_tx_cap</code>, rolling UTC <code>daily_cap</code>, <code>merchant_allowlist</code>, and <code>human_co_sign</code> escalation threshold.</li>
+            <li><strong>Solana-Native Receipt PDA:</strong> Seeds <code>["receipt", vault, sha256(invoice_id)]</code> block x402 replay natively at the Solana runtime.</li>
+            <li><strong>Domain-Separated Quote Hash:</strong> Cryptographically binds vault, invoice, merchant, mint, amount &amp; expiry slot.</li>
+            <li><strong>Birdeye MCP + Solscan Risk Guard:</strong> Pre-sign liquidity, price drift &amp; token authority checks.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide">
+      <div class="slide-num">03 / 06</div>
+      <div class="kicker">2 · Why Solana &amp; Competitive Edge</div>
+      <h2>Purpose-Built for High-Frequency Agent Micro-Payments</h2>
+      <div class="cols">
+        <div class="box">
+          <h3>vs. Multisigs (Squads) &amp; Off-Chain Proxies</h3>
+          <ul>
+            <li><strong>Off-chain policy servers</strong> still hold a full-access private key — one server compromise drains everything.</li>
+            <li><strong>Human multisigs</strong> break autonomous sub-second API calls.</li>
+            <li><strong>SolMandate</strong> lets the agent sign autonomously ≤ $3.00 inside strict on-chain caps, escalating to human co-signature only above threshold.</li>
+          </ul>
+        </div>
+        <div class="box">
+          <h3>Solana Runtime Advantage</h3>
+          <ul>
+            <li><strong>Sub-cent fees ($0.00025):</strong> Makes $0.05–$1.50 x402 API calls economically viable.</li>
+            <li><strong>Compact &lt;50 KB SBPF binary:</strong> ~0.35 SOL deploy rent with Anchor-compatible discriminators &amp; IDL.</li>
+            <li><strong>Facilitator Gas Sponsorship:</strong> Separates <code>payer</code> from <code>agent_signer</code> so agents only hold USDC mandates.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide">
+      <div class="slide-num">04 / 06</div>
+      <div class="kicker">3 · Market Size &amp; Go-To-Market</div>
+      <h2>Every Metered MCP &amp; x402 AI Agent Needs a Spending Firewall</h2>
+      <ul>
+        <li><strong> Beachhead Users (First 90 Days):</strong> Solana AI agent developers integrating Birdeye MCP, Solscan data APIs, Helius/Lantern RPC endpoints, and x402 pay-per-call inference APIs.</li>
+        <li><strong>TAM / SAM:</strong> Autonomous agentic commerce &amp; metered API settlements on Solana (tens of thousands of MCP/agent deployments moving from free API keys to USDC x402 micro-billing in 2027).</li>
+        <li><strong>Distribution:</strong> Drop-in <code>npx solmandate-mcp</code> server + TypeScript SDK that wraps any Claude, Cursor, Codex, or Eliza/Solana Agent Kit workflow in 3 minutes.</li>
+      </ul>
+    </section>
+
+    <section class="slide">
+      <div class="slide-num">05 / 06</div>
+      <div class="kicker">4 · Founder Fit (Transfer Builder Track)</div>
+      <h2>Battle-Tested Payment Security Engineering → Ported Natively to Solana</h2>
+      <ul>
+        <li><strong>Deep Payment Firewall Domain Experience:</strong> Built &amp; red-teamed smart-account x402 payment guards on Web3/WASM ecosystems; bringing rigorous fail-closed threat modeling (ATA owner spoofing checks, domain-separated quote hashes, deterministic replay protection) onto Solana SBPF.</li>
+        <li><strong>Live Day-1 Solana Devnet Proof (SBPFv3):</strong> Deployed on Devnet (Program <code>8TpnoV661mP4M9FqebvmoWh1anNsuH9t8uhUdaL4F3Dn</code>, PolicyVault PDA <code>GPY99bXTfSnS7cPbge8ZSvHdEK5cjGYLRu54Jte4t8Fu</code>) with 4 verified Solscan settlement/refund txs and 5/5 fail-closed attack rejections.</li>
+      </ul>
+    </section>
+
+    <section class="slide">
+      <div class="slide-num">06 / 06</div>
+      <div class="kicker">5 · 4-Week Winter Challenge Roadmap to Demo Day (Jan 16, 2027)</div>
+      <h2>From Working SBPF Core to Live Ecosystem Pilots</h2>
+      <ul>
+        <li><strong>Week 1 (Dec 18–24):</strong> Ship <code>solmandate.so</code> on Solana Devnet + wire live Solscan API (Dec 21 workshop) &amp; Birdeye MCP Server (Dec 23 Liveshop).</li>
+        <li><strong>Week 2 (Dec 25–31):</strong> Benchmark high-RPS local RPC verification with Lantern (Dec 28 workshop) + Token-2022 transfer hook compatibility.</li>
+        <li><strong>Week 3 (Jan 1–9):</strong> Public adversarial red-team suite inspired by STVN Jan 5 Security Workshop + 3 external Solana agent builder pilots.</li>
+        <li><strong>Week 4 (Jan 10–16):</strong> Mainnet micro-proof deployment, final documentation &amp; Demo Day live stage demo.</li>
+      </ul>
+    </section>
+  </div>
+</body>
+</html>

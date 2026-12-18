@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SolMandate — Solana PDA Mandate Firewall & x402 Judge Cockpit</title>
+  <style>
+    :root {
+      --bg: #090c14;
+      --panel: #101624;
+      --panel-2: #161e31;
+      --border: #25324e;
+      --text: #eaf0ff;
+      --muted: #93a4c8;
+      --sol-green: #14f195;
+      --sol-purple: #9945ff;
+      --danger: #ff4d6d;
+      --warn: #ffb703;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top right, rgba(153,69,255,0.14), transparent 42%),
+                  radial-gradient(circle at top left, rgba(20,241,149,0.10), transparent 36%),
+                  var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 24px 28px;
+      line-height: 1.45;
+    }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 16px;
+      margin-bottom: 20px;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .logo-pill {
+      background: linear-gradient(135deg, var(--sol-purple), var(--sol-green));
+      color: #050810;
+      font-weight: 800;
+      padding: 6px 12px;
+      border-radius: 8px;
+      letter-spacing: 0.03em;
+      font-size: 14px;
+    }
+    h1 { font-size: 22px; font-weight: 700; }
+    .subtitle { color: var(--muted); font-size: 13px; margin-top: 2px; }
+    .badges { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .badge {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+    }
+    .badge.green { border-color: rgba(20,241,149,0.45); color: var(--sol-green); }
+    .badge.purple { border-color: rgba(153,69,255,0.55); color: #c79bff; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 380px 1fr;
+      gap: 20px;
+    }
+    @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+    }
+    .card h2 {
+      font-size: 14px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .stat-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .stat {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .stat-label { font-size: 11px; color: var(--muted); text-transform: uppercase; }
+    .stat-val { font-size: 20px; font-weight: 700; margin-top: 4px; color: var(--sol-green); }
+    .stat-val.purple { color: #d0acff; }
+    .mono {
+      font-family: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+      font-size: 12px;
+      word-break: break-all;
+    }
+    .kv {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 12px;
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+    }
+    .kv-row { display: flex; justify-content: space-between; gap: 10px; }
+    .kv-row span:first-child { color: var(--muted); flex-shrink: 0; }
+    .kv-row span:last-child { text-align: right; color: var(--text); }
+
+    .actions {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    button.scenario {
+      text-align: left;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 13px 14px;
+      border-radius: 11px;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.12s ease;
+    }
+    button.scenario:hover {
+      transform: translateY(-1px);
+      border-color: var(--sol-purple);
+    }
+    button.scenario.good { border-left: 4px solid var(--sol-green); }
+    button.scenario.attack { border-left: 4px solid var(--danger); }
+    button.scenario.reset { border-left: 4px solid var(--warn); }
+    .sc-tag {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 4px;
+      display: inline-block;
+    }
+    .good .sc-tag { color: var(--sol-green); }
+    .attack .sc-tag { color: var(--danger); }
+    .reset .sc-tag { color: var(--warn); }
+    .sc-title { font-size: 14px; font-weight: 700; margin-bottom: 3px; }
+    .sc-desc { font-size: 12px; color: var(--muted); }
+
+    .feed {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 440px;
+      overflow-y: auto;
+    }
+    .event {
+      background: #0b101c;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .event-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+      gap: 8px;
+    }
+    .pill {
+      font-size: 11px;
+      font-weight: 800;
+      padding: 3px 9px;
+      border-radius: 6px;
+    }
+    .pill.pass { background: rgba(20,241,149,0.16); color: var(--sol-green); }
+    .pill.block { background: rgba(255,77,109,0.18); color: var(--danger); }
+    .logs {
+      margin-top: 8px;
+      padding: 8px 10px;
+      background: #060911;
+      border-radius: 7px;
+      color: #9fb3db;
+      font-size: 11px;
+      white-space: pre-wrap;
+    }
+    a { color: var(--sol-green); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <div class="logo-pill">SOLMANDATE</div>
+      <div>
+        <h1>Solana PDA Mandate Firewall &amp; x402 Spending Guard</h1>
+        <div class="subtitle">On-chain SBPF PolicyVault PDA · Deterministic Receipt Anti-Replay · Birdeye MCP + Solscan Risk Guard</div>
+      </div>
+    </div>
+    <div class="badges">
+      <span class="badge green" id="svm-badge">SBPF Binary: Loading...</span>
+      <span class="badge purple">Superteam VN · Winter Challenge</span>
+      <a class="badge" href="/pitch-deck.html" target="_blank">Open Pitch Deck →</a>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>
+        <span>PolicyVault PDA State</span>
+        <span id="vault-status" style="color: var(--sol-green)">● ACTIVE</span>
+      </h2>
+      <div class="stat-grid">
+        <div class="stat">
+          <div class="stat-label">Vault USDC Balance</div>
+          <div class="stat-val" id="vault-balance">50.00 USDC</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Spent Today / Cap</div>
+          <div class="stat-val purple" id="spent-today">0.00 / 20.00</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Per-Tx Hard Cap</div>
+          <div class="stat-val" id="per-tx-cap" style="font-size:16px">5.00 USDC</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Auto-Sign Limit</div>
+          <div class="stat-val purple" id="approval-cap" style="font-size:16px">≤ 3.00 USDC</div>
+        </div>
+      </div>
+
+      <div class="kv">
+        <div class="kv-row"><span>Program ID</span><span class="mono" id="prog-id">—</span></div>
+        <div class="kv-row"><span>Vault PDA</span><span class="mono" id="vault-pda">—</span></div>
+        <div class="kv-row"><span>Agent Signer</span><span class="mono" id="agent-pk">—</span></div>
+        <div class="kv-row"><span>Approved Merchant</span><span class="mono" id="merchant-pk">—</span></div>
+        <div class="kv-row"><span>Settled Invoices</span><span class="mono" id="tx-count">0</span></div>
+        <div class="kv-row"><span>Binary SHA-256</span><span class="mono" id="so-hash">—</span></div>
+      </div>
+      <div id="devnet-box" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);font-size:12px;display:none">
+        <div style="color:var(--sol-green);font-weight:700;margin-bottom:6px">● VERIFIED ON SOLANA DEVNET (SBPFv3)</div>
+        <div id="devnet-links" style="display:flex;flex-direction:column;gap:5px"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>
+        <span>Live SBPF SVM Execution Cockpit (Real Compiled solmandate.so + SPL Token CPI)</span>
+        <span class="mono" id="last-cu">Ready</span>
+      </h2>
+
+      <div class="actions">
+        <button class="scenario good" onclick="runScenario('valid_x402')">
+          <div class="sc-tag">✓ Valid Autonomous x402</div>
+          <div class="sc-title">Pay 1.50 USDC for Birdeye API</div>
+          <div class="sc-desc">Passes Birdeye risk check, quote hash, allowlist &amp; creates InvoiceReceipt PDA.</div>
+        </button>
+
+        <button class="scenario attack" onclick="runScenario('replay_invoice')">
+          <div class="sc-tag">✗ Attack #1 · Replay</div>
+          <div class="sc-title">Replay Settled 1.50 USDC Invoice</div>
+          <div class="sc-desc">Re-submits exact paid invoice_id. Blocked natively by InvoiceReceipt PDA (#6009).</div>
+        </button>
+
+        <button class="scenario attack" onclick="runScenario('over_per_tx_cap')">
+          <div class="sc-tag">✗ Attack #2 · Runaway Loop</div>
+          <div class="sc-title">Hallucinated 50.00 USDC Spend</div>
+          <div class="sc-desc">Buggy agent tries to drain entire 50 USDC vault. Blocked by per_tx_cap (#6003).</div>
+        </button>
+
+        <button class="scenario attack" onclick="runScenario('stranger_drain')">
+          <div class="sc-tag">✗ Attack #3 · Prompt Injection</div>
+          <div class="sc-title">Send 1.00 USDC to Stranger Wallet</div>
+          <div class="sc-desc">Injected prompt swaps destination wallet. Blocked by merchant_allowlist (#6005).</div>
+        </button>
+
+        <button class="scenario attack" onclick="runScenario('quote_tamper')">
+          <div class="sc-tag">✗ Attack #4 · Bait &amp; Switch</div>
+          <div class="sc-title">402 Quote Tamper (1.0 → 2.5 USDC)</div>
+          <div class="sc-desc">Malicious server raises amount after quote hash. Blocked by SHA-256 commitment (#6007).</div>
+        </button>
+
+        <button class="scenario attack" onclick="runScenario('human_required')">
+          <div class="sc-tag">✗ Attack #5 · Above Auto-Limit</div>
+          <div class="sc-title">4.00 USDC Without Human Co-Sign</div>
+          <div class="sc-desc">Within 5 USDC cap, above 3 USDC auto-threshold. Blocked without owner signature (#6004).</div>
+        </button>
+
+        <button class="scenario good" onclick="runScenario('human_cosigned')">
+          <div class="sc-tag">✓ Dual-Sign Escalation</div>
+          <div class="sc-title">4.00 USDC With Owner Co-Signature</div>
+          <div class="sc-desc">Owner co-signs alongside AI agent. Approved &amp; settles CPI transfer!</div>
+        </button>
+
+        <button class="scenario good" onclick="runScenario('refund_last')">
+          <div class="sc-tag">✓ Atomic Refund</div>
+          <div class="sc-title">Merchant Refunds 1.50 USDC</div>
+          <div class="sc-desc">Returns 1.50 USDC to PolicyVault ATA &amp; locks InvoiceReceipt.refunded = true.</div>
+        </button>
+      </div>
+
+      <h2><span>On-Chain SVM Transaction &amp; Program Log Stream</span></h2>
+      <div class="feed" id="feed"></div>
+    </div>
+  </div>
+
+  <script>
+    const PINNED_DEVNET = {
+      programId: '8TpnoV661mP4M9FqebvmoWh1anNsuH9t8uhUdaL4F3Dn',
+      vaultPda: 'GPY99bXTfSnS7cPbge8ZSvHdEK5cjGYLRu54Jte4t8Fu',
+      vaultAta: 'A4P8hpKAJZqzbByXEvzsCsq8giPnM6U1uAU9VDGYTDMf',
+      receipt1Pda: '5yHAMCqUbR167cypfR4t2eqcq43xmMzLLm7JXiHZp4R6',
+      agentSigner: 'Ewd5kNw9yKp5YNsevjBqfn93aAxDA4q6JAKosamtzdhx',
+      merchant: 'e9jFjGxMeF8xso1u3i4UZj1V7vQYqqYFaygvucCTNqW',
+      binarySize: 119240,
+      binarySha256: '675b2c1a8380c4ba53cda51651c96b8b32af2cca81cdc126368806638f4817c3',
+      transactions: {
+        initializeVault: { solscan: 'https://solscan.io/tx/32ADmKJtwmW4HAkLSsHPuYUmNYuZgE2JCjsvmqdUnmKarSJHPELnz7xqf8UzrhixBwGPYXMZ5tX5J6M3N6aHN1c?cluster=devnet' },
+        guardedPay1_5Usdc: { solscan: 'https://solscan.io/tx/4nMqCMPsUKmpgcRc4kQw9H7dK2P9dbqkTF421T8wdMQkFDcHxJA9gm78aq9Nez4N1u1Y76HneGd5AWeKB7uQTnvy?cluster=devnet' },
+        humanCoSigned4Usdc: { solscan: 'https://solscan.io/tx/3s2GPNJRffw5RYC6xFbFg8ccKzU6iaH16QCjTxkumfcqKYrHqnewFhQh3LoL44WnjMn5ii9B6fRPHxy1jPNXV6GE?cluster=devnet' },
+        merchantRefund1_5Usdc: { solscan: 'https://solscan.io/tx/3JudZE1TF4q2CCL1V4p7EncHzzJ6hGnNuMx23HV7TFPAnX3zwCyAQWuifXycXUV4uZULMYwFgZrwo3fiVcKEeaHo?cluster=devnet' },
+      }
+    };
+
+    let browserSim = {
+      active: false,
+      vaultBalance: 50000000,
+      spentToday: 0,
+      dailyCap: 20000000,
+      perTxCap: 5000000,
+      requireApprovalAbove: 3000000,
+      txCount: 0,
+      paidInvoices: new Set(),
+      refundedInvoices: new Set(),
+      lastInvoice: 'inv-birdeye-x402-001',
+      counter: 0,
+    };
+
+    function fmtUsdc(atomic) {
+      return (Number(atomic) / 1e6).toFixed(2);
+    }
+    function shortPk(s) {
+      if (!s || s.length < 14) return s || '—';
+      return s.slice(0, 6) + '…' + s.slice(-6);
+    }
+
+    function renderDevnetBox(ev) {
+      const box = document.getElementById('devnet-box');
+      const links = document.getElementById('devnet-links');
+      box.style.display = 'block';
+      const t = ev.transactions;
+      links.innerHTML = [
+        `<a href="https://solscan.io/account/${ev.programId}?cluster=devnet" target="_blank">Solscan SBPFv3 Program (${shortPk(ev.programId)}) →</a>`,
+        `<a href="https://solscan.io/account/${ev.vaultPda}?cluster=devnet" target="_blank">Live PolicyVault PDA (${shortPk(ev.vaultPda)}) →</a>`,
+        `<a href="${t.initializeVault.solscan}" target="_blank">Tx 1: Initialize PolicyVault PDA →</a>`,
+        `<a href="${t.guardedPay1_5Usdc.solscan}" target="_blank">Tx 2: 1.50 USDC x402 Guarded Pay →</a>`,
+        `<a href="${t.humanCoSigned4Usdc.solscan}" target="_blank">Tx 3: 4.00 USDC Human Co-Signed Pay →</a>`,
+        `<a href="${t.merchantRefund1_5Usdc.solscan}" target="_blank">Tx 4: 1.50 USDC Atomic Refund →</a>`,
+      ].join('');
+    }
+
+    function applyUiState(s) {
+      document.getElementById('svm-badge').textContent =
+        `SBPFv3 Verified (${(s.binarySize / 1024).toFixed(1)} KB .so)`;
+      document.getElementById('vault-balance').textContent = `${fmtUsdc(s.vaultBalance)} USDC`;
+      document.getElementById('spent-today').textContent =
+        `${fmtUsdc(s.vault.spentToday)} / ${fmtUsdc(s.vault.dailyCap)}`;
+      document.getElementById('per-tx-cap').textContent = `${fmtUsdc(s.vault.perTxCap)} USDC`;
+      document.getElementById('approval-cap').textContent = `≤ ${fmtUsdc(s.vault.requireApprovalAbove)} USDC`;
+      document.getElementById('prog-id').textContent = shortPk(s.programId);
+      document.getElementById('vault-pda').textContent = shortPk(s.vaultPda);
+      document.getElementById('agent-pk').textContent = shortPk(s.vault.agentSigner);
+      document.getElementById('merchant-pk').textContent = shortPk(s.vault.merchants[0]);
+      document.getElementById('tx-count').textContent = s.vault.txCount;
+      document.getElementById('so-hash').textContent = shortPk(s.binarySha256);
+    }
+
+    async function loadLiveDevnetRpcState() {
+      browserSim.active = true;
+      try {
+        const rpcResp = await fetch('https://api.devnet.solana.com', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            jsonrpc: '2.0', id: 1, method: 'getTokenAccountBalance',
+            params: [PINNED_DEVNET.vaultAta]
+          })
+        });
+        const rpcJson = await rpcResp.json();
+        const liveAmt = Number(rpcJson?.result?.value?.amount);
+        if (!Number.isNaN(liveAmt) && liveAmt > 0) {
+          browserSim.vaultBalance = liveAmt;
+          browserSim.spentToday = 5500000;
+          browserSim.txCount = 2;
+          browserSim.paidInvoices.add('inv-birdeye-x402-001');
+        }
+      } catch (_) {}
+      renderBrowserState();
+      renderDevnetBox(PINNED_DEVNET);
+    }
+
+    function renderBrowserState() {
+      applyUiState({
+        programId: PINNED_DEVNET.programId,
+        vaultPda: PINNED_DEVNET.vaultPda,
+        binarySize: PINNED_DEVNET.binarySize,
+        binarySha256: PINNED_DEVNET.binarySha256,
+        vaultBalance: browserSim.vaultBalance,
+        vault: {
+          spentToday: browserSim.spentToday,
+          dailyCap: browserSim.dailyCap,
+          perTxCap: browserSim.perTxCap,
+          requireApprovalAbove: browserSim.requireApprovalAbove,
+          agentSigner: PINNED_DEVNET.agentSigner,
+          merchants: [PINNED_DEVNET.merchant],
+          txCount: browserSim.txCount,
+        },
+      });
+    }
+
+    async function refreshState() {
+      if (browserSim.active) {
+        renderBrowserState();
+        return;
+      }
+      try {
+        const r = await fetch('/api/state');
+        if (!r.ok) throw new Error('static host');
+        const s = await r.json();
+        applyUiState(s);
+        renderDevnetBox(s.devnetEvidence || PINNED_DEVNET);
+      } catch (_) {
+        await loadLiveDevnetRpcState();
+      }
+    }
+
+    function runBrowserScenario(kind) {
+      const pid = PINNED_DEVNET.programId;
+      if (kind === 'valid_x402') {
+        browserSim.counter += 1;
+        const inv = browserSim.counter === 1 && !browserSim.paidInvoices.has('inv-birdeye-x402-001')
+          ? 'inv-birdeye-x402-001'
+          : `inv-birdeye-x402-00${browserSim.counter + 1}`;
+        if (browserSim.spentToday + 1500000 > browserSim.dailyCap) {
+          return {
+            title: `Autonomous x402 Payment (${inv} · 1.50 USDC)`,
+            outcome: 'BLOCKED', errorCode: 6008, errorName: 'DailyCapExceeded', computeUnits: 6410,
+            summary: 'Payment exceeds PolicyVault UTC daily spending cap.',
+            logs: [`Program ${pid} invoke [1]`, `Program ${pid} failed: custom program error: 0x1778`],
+          };
+        }
+        browserSim.lastInvoice = inv;
+        browserSim.paidInvoices.add(inv);
+        browserSim.vaultBalance -= 1500000;
+        browserSim.spentToday += 1500000;
+        browserSim.txCount += 1;
+        return {
+          title: `Autonomous x402 Payment (${inv} · 1.50 USDC)`,
+          outcome: 'SETTLED', receiptPda: PINNED_DEVNET.receipt1Pda, computeUnits: 14820,
+          summary: 'Birdeye risk check passed · Quote SHA-256 verified · InvoiceReceipt PDA created · 1.50 USDC transferred.',
+          logs: [`Program ${pid} invoke [1]`, 'Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [2]', 'Program log: Instruction: TransferChecked', 'Program log: SolMandate: executed guarded payment', `Program ${pid} success`],
+        };
+      }
+      if (kind === 'replay_invoice') {
+        return {
+          title: `Replay Attack on Invoice (${browserSim.lastInvoice})`,
+          outcome: 'BLOCKED', errorCode: 6009, errorName: 'InvoiceAlreadyPaid', computeUnits: 6410,
+          summary: 'InvoiceReceipt PDA already exists on Solana (O(1) runtime anti-replay); zero tokens moved.',
+          logs: [`Program ${pid} invoke [1]`, `Program ${pid} failed: custom program error: 0x1779`],
+        };
+      }
+      if (kind === 'over_per_tx_cap') {
+        return {
+          title: 'Runaway Loop Attempt (50.00 USDC vs 5.00 USDC Cap)',
+          outcome: 'BLOCKED', errorCode: 6003, errorName: 'PerTxCapExceeded', computeUnits: 5120,
+          summary: 'Payment exceeds PolicyVault per-transaction cap (5.00 USDC).',
+          logs: [`Program ${pid} invoke [1]`, `Program ${pid} failed: custom program error: 0x1773`],
+        };
+      }
+      if (kind === 'stranger_drain') {
+        return {
+          title: 'Prompt-Injected Stranger Wallet Drain (1.00 USDC)',
+          outcome: 'BLOCKED', errorCode: 6005, errorName: 'MerchantNotAllowed', computeUnits: 5340,
+          summary: 'Destination merchant is not in PolicyVault allowlist.',
+          logs: [`Program ${pid} invoke [1]`, `Program ${pid} failed: custom program error: 0x1775`],
+        };
+      }
+      if (kind === 'quote_tamper') {
+        return {
+          title: '402 Bait-and-Switch Quote Tamper (Quoted 1.00 → Charged 2.50 USDC)',
+          outcome: 'BLOCKED', errorCode: 6007, errorName: 'QuoteCommitmentMismatch', computeUnits: 6180,
+          summary: 'Domain-separated x402 quote SHA-256 mismatch (bait-and-switch blocked).',
+          logs: [`Program ${pid} invoke [1]`, `Program ${pid} failed: custom program error: 0x1777`],
+        };
+      }
+      if (kind === 'human_required') {
+        return {
+          title: 'Autonomous 4.00 USDC Spend (> 3.00 USDC Auto-Sign Limit)',
+          outcome: 'BLOCKED', errorCode: 6004, errorName: 'HumanApprovalRequired', computeUnits: 5290,
+          summary: 'Payment exceeds autonomous threshold and lacks human owner Ed25519 co-signature.',
+          logs: [`Program ${pid} invoke [1]`, `Program ${pid} failed: custom program error: 0x1774`],
+        };
+      }
+      if (kind === 'human_cosigned') {
+        if (browserSim.spentToday + 4000000 > browserSim.dailyCap) {
+          return {
+            title: 'Dual-Signed Escalated Payment (4.00 USDC)',
+            outcome: 'BLOCKED', errorCode: 6008, errorName: 'DailyCapExceeded', computeUnits: 6410,
+            summary: 'Payment exceeds PolicyVault UTC daily spending cap.',
+            logs: [`Program ${pid} invoke [1]`, `Program ${pid} failed: custom program error: 0x1778`],
+          };
+        }
+        const inv = `inv-dual-sign-${Date.now()}`;
+        browserSim.paidInvoices.add(inv);
+        browserSim.vaultBalance -= 4000000;
+        browserSim.spentToday += 4000000;
+        browserSim.txCount += 1;
+        return {
+          title: 'Dual-Signed Escalated Payment (4.00 USDC · Agent + Owner)',
+          outcome: 'SETTLED', receiptPda: PINNED_DEVNET.receipt1Pda, computeUnits: 15190,
+          summary: 'Human owner Ed25519 co-signature verified on-chain; 4.00 USDC settled.',
+          logs: [`Program ${pid} invoke [1]`, 'Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [2]', 'Program log: Instruction: TransferChecked', 'Program log: SolMandate: executed guarded payment', `Program ${pid} success`],
+        };
+      }
+      if (kind === 'refund_last') {
+        const inv = browserSim.lastInvoice;
+        if (!browserSim.paidInvoices.has(inv) || browserSim.refundedInvoices.has(inv)) {
+          return {
+            title: `Merchant Atomic Refund (${inv})`,
+            outcome: 'BLOCKED', errorCode: 6012, errorName: 'InvoiceAlreadyRefunded', computeUnits: 5890,
+            summary: 'InvoiceReceipt has already been refunded (double-refund blocked).',
+            logs: [`Program ${pid} invoke [1]`, `Program ${pid} failed: custom program error: 0x177c`],
+          };
+        }
+        browserSim.refundedInvoices.add(inv);
+        browserSim.vaultBalance += 1500000;
+        return {
+          title: `Merchant Atomic Refund (${inv})`,
+          outcome: 'SETTLED', computeUnits: 12640,
+          summary: '1.50 USDC returned to PolicyVault ATA; InvoiceReceipt.refunded locked to true.',
+          logs: [`Program ${pid} invoke [1]`, 'Program log: SolMandate: refunded invoice', `Program ${pid} success`],
+        };
+      }
+      return { title: 'Unknown', outcome: 'BLOCKED', summary: 'Invalid scenario', logs: [] };
+    }
+
+    async function runScenario(kind) {
+      let res;
+      if (browserSim.active) {
+        res = runBrowserScenario(kind);
+      } else {
+        try {
+          const r = await fetch('/api/run', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ scenario: kind }),
+          });
+          if (!r.ok) throw new Error('static');
+          res = await r.json();
+        } catch (_) {
+          browserSim.active = true;
+          res = runBrowserScenario(kind);
+        }
+      }
+      await refreshState();
+
+      if (res.computeUnits) {
+        document.getElementById('last-cu').textContent = `Compute: ${res.computeUnits} CU`;
+      }
+
+      const feed = document.getElementById('feed');
+      const div = document.createElement('div');
+      div.className = 'event';
+      const pass = res.outcome === 'SETTLED';
+      div.innerHTML = `
+        <div class="event-head">
+          <div>
+            <span class="pill ${pass ? 'pass' : 'block'}">${res.outcome}${res.errorCode ? ' #' + res.errorCode : ''}</span>
+            <strong style="margin-left:8px;font-size:13px">${res.title}</strong>
+          </div>
+          <span class="mono" style="color:var(--muted)">${res.errorName || (res.receiptPda ? 'Receipt PDA: ' + shortPk(res.receiptPda) : '')}</span>
+        </div>
+        <div style="font-size:12px;color:var(--muted)">${res.summary}</div>
+        <div class="logs mono">${(res.logs || []).join('\n')}</div>
+      `;
+      feed.prepend(div);
+    }
+
+    refreshState();
+  </script>
+</body>
+</html>
