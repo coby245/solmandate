@@ -97,7 +97,7 @@
             <li><strong>PolicyVault PDA:</strong> Locks SPL USDC under 4 hard rules: <code>per_tx_cap</code>, rolling UTC <code>daily_cap</code>, <code>merchant_allowlist</code>, and <code>human_co_sign</code> escalation threshold.</li>
             <li><strong>Solana-Native Receipt PDA:</strong> Seeds <code>["receipt", vault, sha256(invoice_id)]</code> block x402 replay natively at the Solana runtime.</li>
             <li><strong>Domain-Separated Quote Hash:</strong> Cryptographically binds vault, invoice, merchant, mint, amount &amp; expiry slot.</li>
-            <li><strong>Birdeye MCP + Solscan Risk Guard:</strong> Pre-sign liquidity, price drift &amp; token authority checks.</li>
+            <li><strong>Birdeye + Solscan Risk Guard (in progress):</strong> Check logic for liquidity, price drift &amp; token authority is written; live API wiring follows the Dec 21 and Dec 23 workshops.</li>
           </ul>
         </div>
       </div>
@@ -120,7 +120,7 @@
           <h3>Solana Runtime Advantage</h3>
           <ul>
             <li><strong>Sub-cent fees ($0.00025):</strong> Makes $0.05–$1.50 x402 API calls economically viable.</li>
-            <li><strong>Compact &lt;50 KB SBPF binary:</strong> ~0.35 SOL deploy rent with Anchor-compatible discriminators &amp; IDL.</li>
+            <li><strong>119 KB SBPFv3 binary:</strong> Native Rust program with Anchor-compatible discriminators &amp; IDL.</li>
             <li><strong>Facilitator Gas Sponsorship:</strong> Separates <code>payer</code> from <code>agent_signer</code> so agents only hold USDC mandates.</li>
           </ul>
         </div>
@@ -134,7 +134,7 @@
       <ul>
         <li><strong> Beachhead Users (First 90 Days):</strong> Solana AI agent developers integrating Birdeye MCP, Solscan data APIs, Helius/Lantern RPC endpoints, and x402 pay-per-call inference APIs.</li>
         <li><strong>TAM / SAM:</strong> Autonomous agentic commerce &amp; metered API settlements on Solana (tens of thousands of MCP/agent deployments moving from free API keys to USDC x402 micro-billing in 2027).</li>
-        <li><strong>Distribution:</strong> Drop-in <code>npx solmandate-mcp</code> server + TypeScript SDK that wraps any Claude, Cursor, Codex, or Eliza/Solana Agent Kit workflow in 3 minutes.</li>
+        <li><strong>Distribution:</strong> Open-source MCP server + JavaScript SDK, runnable from the GitHub repo today; npm package <code>solmandate-mcp</code> is planned.</li>
       </ul>
     </section>
 
@@ -144,7 +144,7 @@
       <h2>Battle-Tested Payment Security Engineering → Ported Natively to Solana</h2>
       <ul>
         <li><strong>Deep Payment Firewall Domain Experience:</strong> Built &amp; red-teamed smart-account x402 payment guards on Web3/WASM ecosystems; bringing rigorous fail-closed threat modeling (ATA owner spoofing checks, domain-separated quote hashes, deterministic replay protection) onto Solana SBPF.</li>
-        <li><strong>Live Day-1 Solana Devnet Proof (SBPFv3):</strong> Deployed on Devnet (Program <code>8TpnoV661mP4M9FqebvmoWh1anNsuH9t8uhUdaL4F3Dn</code>, PolicyVault PDA <code>GPY99bXTfSnS7cPbge8ZSvHdEK5cjGYLRu54Jte4t8Fu</code>) with 4 verified Solscan settlement/refund txs and 5/5 fail-closed attack rejections.</li>
+        <li><strong>Live Day-1 Solana Devnet Proof (SBPFv3):</strong> Deployed on Devnet (Program <code>8TpnoV661mP4M9FqebvmoWh1anNsuH9t8uhUdaL4F3Dn</code>, PolicyVault PDA <code>GPY99bXTfSnS7cPbge8ZSvHdEK5cjGYLRu54Jte4t8Fu</code>) with 4 confirmed transactions (vault setup, two payments, one refund) in our own Devnet test token, and 5/5 attacks rejected by the deployed program via Devnet RPC simulation.</li>
       </ul>
     </section>
 

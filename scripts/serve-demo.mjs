@@ -107,7 +107,7 @@ function handleScenario(scenario) {
       outcome: res.ok ? 'SETTLED' : 'BLOCKED',
       receiptPda: receiptPda.toBase58(),
       summary: res.ok
-        ? 'Birdeye risk check passed · Quote SHA-256 verified · InvoiceReceipt PDA created · 1.50 USDC transferred.'
+        ? 'Quote SHA-256 verified · InvoiceReceipt PDA created · 1.50 USDC transferred.'
         : res.errorDetail,
       ...res,
     };
@@ -279,7 +279,7 @@ function handleScenario(scenario) {
       outcome: res.ok ? 'SETTLED' : 'BLOCKED',
       receiptPda: receiptPda.toBase58(),
       summary: res.ok
-        ? 'Human owner Ed25519 co-signature verified on-chain; 4.00 USDC settled.'
+        ? 'Human owner Ed25519 co-signature present; 4.00 USDC settled.'
         : res.errorDetail,
       ...res,
     };

@@ -205,7 +205,7 @@
       <div class="logo-pill">SOLMANDATE</div>
       <div>
         <h1>Solana PDA Mandate Firewall &amp; x402 Spending Guard</h1>
-        <div class="subtitle">On-chain SBPF PolicyVault PDA · Deterministic Receipt Anti-Replay · Birdeye MCP + Solscan Risk Guard</div>
+        <div class="subtitle">On-chain SBPF PolicyVault PDA · Deterministic Receipt Anti-Replay · Birdeye + Solscan Risk Guard (live API wiring in progress)</div>
       </div>
     </div>
     <div class="badges">
@@ -223,7 +223,7 @@
       </h2>
       <div class="stat-grid">
         <div class="stat">
-          <div class="stat-label">Vault USDC Balance</div>
+          <div class="stat-label">Vault Balance (Test USDC)</div>
           <div class="stat-val" id="vault-balance">50.00 USDC</div>
         </div>
         <div class="stat">
@@ -251,20 +251,22 @@
       <div id="devnet-box" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);font-size:12px;display:none">
         <div style="color:var(--sol-green);font-weight:700;margin-bottom:6px">● VERIFIED ON SOLANA DEVNET (SBPFv3)</div>
         <div id="devnet-links" style="display:flex;flex-direction:column;gap:5px"></div>
+        <div style="color:var(--muted);margin-top:8px">"USDC" here is our own 6-decimal Devnet test token, not Circle USDC. These transactions are real and confirmed on Devnet; the 5 attacks were rejected by the deployed program through Devnet RPC <code>simulateTransaction</code>.</div>
       </div>
     </div>
 
     <div class="card">
       <h2>
-        <span>Live SBPF SVM Execution Cockpit (Real Compiled solmandate.so + SPL Token CPI)</span>
-        <span class="mono" id="last-cu">Ready</span>
+        <span>Interactive Policy Simulator</span>
+        <span class="mono" id="last-cu">Simulation</span>
       </h2>
+      <p style="font-size:12px;color:var(--muted);margin-bottom:12px">These buttons replay the program's policy rules in JavaScript. They do not send Solana transactions. The balance and spend shown start from the Devnet vault, then change only on this page. For on-chain proof, open the Devnet transactions linked under the vault state.</p>
 
       <div class="actions">
         <button class="scenario good" onclick="runScenario('valid_x402')">
           <div class="sc-tag">✓ Valid Autonomous x402</div>
           <div class="sc-title">Pay 1.50 USDC for Birdeye API</div>
-          <div class="sc-desc">Passes Birdeye risk check, quote hash, allowlist &amp; creates InvoiceReceipt PDA.</div>
+          <div class="sc-desc">Passes quote hash, caps and allowlist, then creates InvoiceReceipt PDA.</div>
         </button>
 
         <button class="scenario attack" onclick="runScenario('replay_invoice')">
@@ -310,7 +312,7 @@
         </button>
       </div>
 
-      <h2><span>On-Chain SVM Transaction &amp; Program Log Stream</span></h2>
+      <h2><span>Simulated Result Log</span></h2>
       <div class="feed" id="feed"></div>
     </div>
   </div>
@@ -455,7 +457,7 @@
         if (browserSim.spentToday + 1500000 > browserSim.dailyCap) {
           return {
             title: `Autonomous x402 Payment (${inv} · 1.50 USDC)`,
-            outcome: 'BLOCKED', errorCode: 6008, errorName: 'DailyCapExceeded', computeUnits: 6410,
+            outcome: 'BLOCKED', errorCode: 6008, errorName: 'DailyCapExceeded',
             summary: 'Payment exceeds PolicyVault UTC daily spending cap.',
             logs: [`Program ${pid} invoke [1]`, `Program ${pid} failed: custom program error: 0x1778`],
           };
@@ -467,15 +469,15 @@
         browserSim.txCount += 1;
         return {
           title: `Autonomous x402 Payment (${inv} · 1.50 USDC)`,
-          outcome: 'SETTLED', receiptPda: PINNED_DEVNET.receipt1Pda, computeUnits: 14820,
-          summary: 'Birdeye risk check passed · Quote SHA-256 verified · InvoiceReceipt PDA created · 1.50 USDC transferred.',
+          outcome: 'SETTLED',
+          summary: 'Quote SHA-256 verified · InvoiceReceipt PDA created · 1.50 USDC transferred.',
           logs: [`Program ${pid} invoke [1]`, 'Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [2]', 'Program log: Instruction: TransferChecked', 'Program log: SolMandate: executed guarded payment', `Program ${pid} success`],
         };
       }
       if (kind === 'replay_invoice') {
         return {
           title: `Replay Attack on Invoice (${browserSim.lastInvoice})`,
-          outcome: 'BLOCKED', errorCode: 6009, errorName: 'InvoiceAlreadyPaid', computeUnits: 6410,
+          outcome: 'BLOCKED', errorCode: 6009, errorName: 'InvoiceAlreadyPaid',
           summary: 'InvoiceReceipt PDA already exists on Solana (O(1) runtime anti-replay); zero tokens moved.',
           logs: [`Program ${pid} invoke [1]`, `Program ${pid} failed: custom program error: 0x1779`],
         };
@@ -483,7 +485,7 @@
       if (kind === 'over_per_tx_cap') {
         return {
           title: 'Runaway Loop Attempt (50.00 USDC vs 5.00 USDC Cap)',
-          outcome: 'BLOCKED', errorCode: 6003, errorName: 'PerTxCapExceeded', computeUnits: 5120,
+          outcome: 'BLOCKED', errorCode: 6003, errorName: 'PerTxCapExceeded',
           summary: 'Payment exceeds PolicyVault per-transaction cap (5.00 USDC).',
           logs: [`Program ${pid} invoke [1]`, `Program ${pid} failed: custom program error: 0x1773`],
         };
@@ -491,7 +493,7 @@
       if (kind === 'stranger_drain') {
         return {
           title: 'Prompt-Injected Stranger Wallet Drain (1.00 USDC)',
-          outcome: 'BLOCKED', errorCode: 6005, errorName: 'MerchantNotAllowed', computeUnits: 5340,
+          outcome: 'BLOCKED', errorCode: 6005, errorName: 'MerchantNotAllowed',
           summary: 'Destination merchant is not in PolicyVault allowlist.',
           logs: [`Program ${pid} invoke [1]`, `Program ${pid} failed: custom program error: 0x1775`],
         };
@@ -499,7 +501,7 @@
       if (kind === 'quote_tamper') {
         return {
           title: '402 Bait-and-Switch Quote Tamper (Quoted 1.00 → Charged 2.50 USDC)',
-          outcome: 'BLOCKED', errorCode: 6007, errorName: 'QuoteCommitmentMismatch', computeUnits: 6180,
+          outcome: 'BLOCKED', errorCode: 6007, errorName: 'QuoteCommitmentMismatch',
           summary: 'Domain-separated x402 quote SHA-256 mismatch (bait-and-switch blocked).',
           logs: [`Program ${pid} invoke [1]`, `Program ${pid} failed: custom program error: 0x1777`],
         };
@@ -507,7 +509,7 @@
       if (kind === 'human_required') {
         return {
           title: 'Autonomous 4.00 USDC Spend (> 3.00 USDC Auto-Sign Limit)',
-          outcome: 'BLOCKED', errorCode: 6004, errorName: 'HumanApprovalRequired', computeUnits: 5290,
+          outcome: 'BLOCKED', errorCode: 6004, errorName: 'HumanApprovalRequired',
           summary: 'Payment exceeds autonomous threshold and lacks human owner Ed25519 co-signature.',
           logs: [`Program ${pid} invoke [1]`, `Program ${pid} failed: custom program error: 0x1774`],
         };
@@ -516,7 +518,7 @@
         if (browserSim.spentToday + 4000000 > browserSim.dailyCap) {
           return {
             title: 'Dual-Signed Escalated Payment (4.00 USDC)',
-            outcome: 'BLOCKED', errorCode: 6008, errorName: 'DailyCapExceeded', computeUnits: 6410,
+            outcome: 'BLOCKED', errorCode: 6008, errorName: 'DailyCapExceeded',
             summary: 'Payment exceeds PolicyVault UTC daily spending cap.',
             logs: [`Program ${pid} invoke [1]`, `Program ${pid} failed: custom program error: 0x1778`],
           };
@@ -528,8 +530,8 @@
         browserSim.txCount += 1;
         return {
           title: 'Dual-Signed Escalated Payment (4.00 USDC · Agent + Owner)',
-          outcome: 'SETTLED', receiptPda: PINNED_DEVNET.receipt1Pda, computeUnits: 15190,
-          summary: 'Human owner Ed25519 co-signature verified on-chain; 4.00 USDC settled.',
+          outcome: 'SETTLED',
+          summary: 'Human owner Ed25519 co-signature present; 4.00 USDC settled.',
           logs: [`Program ${pid} invoke [1]`, 'Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [2]', 'Program log: Instruction: TransferChecked', 'Program log: SolMandate: executed guarded payment', `Program ${pid} success`],
         };
       }
@@ -538,7 +540,7 @@
         if (!browserSim.paidInvoices.has(inv) || browserSim.refundedInvoices.has(inv)) {
           return {
             title: `Merchant Atomic Refund (${inv})`,
-            outcome: 'BLOCKED', errorCode: 6012, errorName: 'InvoiceAlreadyRefunded', computeUnits: 5890,
+            outcome: 'BLOCKED', errorCode: 6012, errorName: 'InvoiceAlreadyRefunded',
             summary: 'InvoiceReceipt has already been refunded (double-refund blocked).',
             logs: [`Program ${pid} invoke [1]`, `Program ${pid} failed: custom program error: 0x177c`],
           };
@@ -547,7 +549,7 @@
         browserSim.vaultBalance += 1500000;
         return {
           title: `Merchant Atomic Refund (${inv})`,
-          outcome: 'SETTLED', computeUnits: 12640,
+          outcome: 'SETTLED',
           summary: '1.50 USDC returned to PolicyVault ATA; InvoiceReceipt.refunded locked to true.',
           logs: [`Program ${pid} invoke [1]`, 'Program log: SolMandate: refunded invoice', `Program ${pid} success`],
         };
@@ -575,10 +577,6 @@
       }
       await refreshState();
 
-      if (res.computeUnits) {
-        document.getElementById('last-cu').textContent = `Compute: ${res.computeUnits} CU`;
-      }
-
       const feed = document.getElementById('feed');
       const div = document.createElement('div');
       div.className = 'event';
@@ -586,7 +584,7 @@
       div.innerHTML = `
         <div class="event-head">
           <div>
-            <span class="pill ${pass ? 'pass' : 'block'}">${res.outcome}${res.errorCode ? ' #' + res.errorCode : ''}</span>
+            <span class="pill ${pass ? 'pass' : 'block'}">SIMULATED · ${res.outcome}${res.errorCode ? ' #' + res.errorCode : ''}</span>
             <strong style="margin-left:8px;font-size:13px">${res.title}</strong>
           </div>
           <span class="mono" style="color:var(--muted)">${res.errorName || (res.receiptPda ? 'Receipt PDA: ' + shortPk(res.receiptPda) : '')}</span>
