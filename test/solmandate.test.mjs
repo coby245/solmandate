@@ -17,7 +17,7 @@ import {
   deriveVaultPda,
 } from '../src/sdk.mjs';
 import { LocalMandateSvm, verifyCompiledSbpfBinary } from '../src/local-svm.mjs';
-import { evaluateBirdeyeMcpReport, runPreSignRiskCheck } from '../src/risk-guard.mjs';
+import { evaluateBirdeyeMcpReport, parseRiskSources, runPreSignRiskCheck } from '../src/risk-guard.mjs';
 import { createX402Challenge, verifyX402ChallengeBeforeSign } from '../src/x402-firewall.mjs';
 import { handleMcpRequest } from '../mcp/server.mjs';
 
@@ -394,6 +394,7 @@ test('3. Birdeye MCP + Solscan Risk Guard & x402 pre-flight firewall block toxic
     vaultPda: vaultPda.toBase58(),
     currentSlot: 899_500,
     birdeyeReport: { address: mint, liquidityUsd: 5_000_000, priceUsd: 1.0, freezeable: true },
+    riskOptions: { birdeyeApiKey: '', solscanApiKey: '', requiredSources: ['birdeye'] },
     vaultState: {
       paused: false,
       tokenMint: mint,
@@ -442,4 +443,100 @@ test('5. Live Solana Devnet deployment & E2E evidence files are complete and con
   assert.ok(ev.blockedAttackSimulations.every((a) => a.blocked === true));
   assert.equal(ev.finalVaultBalanceAtomic, '46000000');
   assert.equal(ev.decodedReceipt1.refunded, true);
+});
+
+test('6. Risk guard fails closed when risk data is missing, broken or forged', async () => {
+  const mint = '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU';
+  const merchant = Keypair.generate().publicKey.toBase58();
+  const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+  const goodBirdeye = () => json({ success: true, data: { price: 1, liquidity: 5_000_000 } });
+  const goodSolscan = () => json({ success: true, data: { decimals: 6 } });
+  const run = (birdeye, solscan, extra = {}) =>
+    runPreSignRiskCheck({
+      tokenMint: mint,
+      merchant,
+      amountAtomic: 1_000_000n,
+      birdeyeApiKey: 'test',
+      solscanApiKey: 'test',
+      requiredSources: ['birdeye', 'solscan'],
+      timeoutMs: 50,
+      fetchImpl: async (url, init) => (url.includes('birdeye') ? birdeye : solscan)(init),
+      ...extra,
+    });
+
+  const ok = await run(goodBirdeye, goodSolscan);
+  assert.equal(ok.allowed, true);
+  assert.deepEqual(ok.checks, ['birdeye-live-api', 'solscan-v2-token-meta']);
+
+  const networkDown = async () => { throw new TypeError('fetch failed'); };
+  const hang = ({ signal }) =>
+    new Promise((_, reject) => {
+      const keepAlive = setTimeout(() => {}, 5000);
+      signal.addEventListener('abort', () => { clearTimeout(keepAlive); reject(signal.reason); });
+    });
+  const broken = [
+    networkDown,
+    hang,
+    () => json({}, 500),
+    () => json({}, 429),
+    () => new Response('<html>'),
+    () => json({ success: false }),
+    () => json({ success: true, data: null }),
+    () => json({ success: true, data: {} }),
+  ];
+  for (const bad of broken) {
+    assert.equal((await run(bad, goodSolscan)).allowed, false);
+    assert.equal((await run(goodBirdeye, bad)).allowed, false);
+  }
+  assert.equal((await run(goodBirdeye, () => json({ data: { decimals: 9 } }))).allowed, false);
+
+  const noBirdeyeKey = await run(goodBirdeye, goodSolscan, { birdeyeApiKey: '' });
+  assert.equal(noBirdeyeKey.code, 'RiskDataUnavailable');
+  const noSolscanKey = await run(goodBirdeye, goodSolscan, { solscanApiKey: '' });
+  assert.equal(noSolscanKey.code, 'RiskDataUnavailable');
+
+  // A clean report supplied by the agent must not hide a bad live result.
+  const birdeyeReport = { address: mint, priceUsd: 1, liquidityUsd: 9_000_000 };
+  const illiquid = () => json({ success: true, data: { price: 1, liquidity: 10 } });
+  assert.equal((await run(illiquid, goodSolscan, { birdeyeReport })).allowed, false);
+  // Reports that are incomplete or describe another mint are rejected too.
+  for (const report of [{ address: mint }, { ...birdeyeReport, address: merchant }, { ...birdeyeReport, address: undefined }]) {
+    assert.equal(
+      (await run(goodBirdeye, goodSolscan, { birdeyeApiKey: '', birdeyeReport: report })).allowed,
+      false
+    );
+  }
+
+  assert.deepEqual(parseRiskSources(''), ['birdeye', 'solscan']);
+  assert.deepEqual(parseRiskSources('none'), []);
+  assert.throws(() => parseRiskSources('birdeye,solscn'));
+  const optedOut = await run(goodBirdeye, goodSolscan, {
+    birdeyeApiKey: '', solscanApiKey: '', requiredSources: [],
+  });
+  assert.deepEqual(optedOut.checks, ['birdeye-skipped-by-operator', 'solscan-skipped-by-operator']);
+});
+
+test('7. MCP tools block by default without API keys, and the caller cannot opt out', async () => {
+  const names = ['BIRDEYE_API_KEY', 'SOLSCAN_API_KEY', 'SOLMANDATE_RISK_SOURCES'];
+  const saved = names.map((n) => process.env[n]);
+  names.forEach((n) => delete process.env[n]);
+  try {
+    const res = await handleMcpRequest({
+      jsonrpc: '2.0', id: 1, method: 'tools/call',
+      params: {
+        name: 'solmandate_check_risk',
+        arguments: {
+          tokenMint: '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU',
+          merchant: Keypair.generate().publicKey.toBase58(),
+          amountAtomic: '1000000',
+          requiredSources: [],
+        },
+      },
+    });
+    const payload = JSON.parse(res.result.content[0].text);
+    assert.equal(payload.allowed, false);
+    assert.equal(payload.code, 'RiskDataUnavailable');
+  } finally {
+    names.forEach((n, i) => { if (saved[i] !== undefined) process.env[n] = saved[i]; });
+  }
 });

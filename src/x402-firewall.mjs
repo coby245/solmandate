@@ -53,6 +53,7 @@ export async function verifyX402ChallengeBeforeSign({
   expectedMerchant = null,
   expectedMint = null,
   birdeyeReport = null,
+  riskOptions = {}, // operator-set overrides for runPreSignRiskCheck (keys, requiredSources, fetchImpl)
   programId = DEFAULT_PROGRAM_ID,
 }) {
   const amount = BigInt(challenge.amount);
@@ -94,6 +95,7 @@ export async function verifyX402ChallengeBeforeSign({
   }
 
   const risk = await runPreSignRiskCheck({
+    ...riskOptions,
     tokenMint: challenge.tokenMint,
     merchant: challenge.merchant,
     amountAtomic: amount,
@@ -103,7 +105,7 @@ export async function verifyX402ChallengeBeforeSign({
   if (!risk.allowed) {
     return {
       ok: false,
-      code: 'RiskGuardBlocked',
+      code: risk.code || 'RiskGuardBlocked',
       reason: risk.reasons.join('; '),
       risk,
     };

@@ -26,7 +26,7 @@
 4. **Facilitator Gas Sponsorship + Atomic Refunds**:
    - Separates `payer` (SOL gas/rent sponsor) from `agent_signer`, and supports one-time merchant refunds via `refund_invoice` (`#6012 InvoiceAlreadyRefunded` prevents double-refunds).
 5. **Birdeye + Solscan Pre-Sign Risk Guard (live API wiring in progress) & MCP Server**:
-   - `src/risk-guard.mjs` contains the checks for Birdeye liquidity, price drift, freeze authority, and Solscan token metadata. Live calls need `BIRDEYE_API_KEY` / `SOLSCAN_API_KEY` and have not been exercised against the real APIs yet. Without keys, or if an API call returns an error status, that check is currently skipped and the payment is not blocked. The Devnet transactions below did not use this guard.
+   - `src/risk-guard.mjs` contains the checks for Birdeye liquidity, price drift, freeze authority, and Solscan token metadata. Live calls need `BIRDEYE_API_KEY` / `SOLSCAN_API_KEY` and have not been exercised against the real APIs yet. The guard fails closed: a missing key, API error, timeout, or incomplete response blocks the payment. The operator can require fewer sources with `SOLMANDATE_RISK_SOURCES` (`birdeye`, `solscan`, or `none`, e.g. for Devnet test tokens these APIs may not know); MCP callers cannot. This is a client-side check, not enforced by the on-chain program. The Devnet transactions below did not use this guard.
    - `mcp/server.mjs` exposes JSON-RPC 2.0 MCP tools (`solmandate_derive_pdas`, `solmandate_check_risk`, `solmandate_verify_x402_quote`, `solmandate_list_errors`) for Claude, Codex, Cursor, and Solana AI agents.
 
 ---
