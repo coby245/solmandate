@@ -70,8 +70,9 @@ On Windows, write the path with forward slashes, e.g. `C:/code/solmandate/mcp/se
    - Binds `(program_id, vault_pda, invoice_id, merchant, token_mint, amount, expiry_slot)` via SHA-256 so a malicious HTTP 402 server cannot bait-and-switch the price or replay quotes across vaults (`#6007 QuoteCommitmentMismatch`, `#6006 QuoteExpired`).
 4. **Facilitator Gas Sponsorship + Atomic Refunds**:
    - Separates `payer` (SOL gas/rent sponsor) from `agent_signer`, and supports one-time merchant refunds via `refund_invoice` (`#6012 InvoiceAlreadyRefunded` prevents double-refunds).
-5. **Birdeye + Solscan Pre-Sign Risk Guard (live API wiring in progress) & MCP Server**:
-   - `src/risk-guard.mjs` contains the checks for Birdeye liquidity, price drift, freeze authority, and Solscan token metadata. Live calls need `BIRDEYE_API_KEY` / `SOLSCAN_API_KEY` and have not been exercised against the real APIs yet. The guard fails closed: a missing key, API error, timeout, or incomplete response blocks the payment. The operator can require fewer sources with `SOLMANDATE_RISK_SOURCES` (`birdeye`, `solscan`, or `none`, e.g. for Devnet test tokens these APIs may not know); MCP callers cannot. This is a client-side check, not enforced by the on-chain program. The Devnet transactions below did not use this guard.
+5. **Birdeye + Solscan Pre-Sign Risk Guard (Birdeye live, Solscan in progress) & MCP Server**:
+   - `src/risk-guard.mjs` checks Birdeye price and liquidity, reads the mint account from Solana RPC (decimals, freeze authority, permanent delegate), and checks Solscan token metadata. The mint check and the Birdeye check (`token_overview`, free plan) have run against live Mainnet data. The Solscan check has not been exercised against the real API yet. Birdeye and Solscan need `BIRDEYE_API_KEY` / `SOLSCAN_API_KEY`. The guard fails closed: a missing key, API error, timeout, or incomplete response blocks the payment. The operator can require fewer sources with `SOLMANDATE_RISK_SOURCES` (`birdeye`, `mint`, `solscan`, or `none`, e.g. for Devnet test tokens these APIs may not know); MCP callers cannot. This is a client-side check, not enforced by the on-chain program. The Devnet transactions below did not use this guard.
+   - `src/x402-v2.mjs` reads standard x402 V2 quotes. `node scripts/birdeye-live-check.mjs` requests a real quote from Birdeye's pay-per-request API and checks it against a sample policy. It is read-only: it signs and pays nothing. SolMandate cannot settle a standard x402 V2 payment from the vault yet.
    - `mcp/server.mjs` exposes JSON-RPC 2.0 MCP tools (`solmandate_derive_pdas`, `solmandate_check_risk`, `solmandate_verify_x402_quote`, `solmandate_list_errors`) for Claude, Codex, Cursor, and Solana AI agents.
 
 ---
@@ -86,6 +87,7 @@ solmandate/
 │   ├── sdk.mjs               # PDA derivations, QuoteCommitment SHA-256, instruction builders & decoders
 │   ├── risk-guard.mjs        # Birdeye MCP / Data API + Solscan v2 pre-sign risk firewall
 │   ├── x402-firewall.mjs     # HTTP 402 Solana SPL challenge generator & pre-flight verifier
+│   ├── x402-v2.mjs           # Standard x402 V2 quote reader (read-only)
 │   └── local-svm.mjs         # JavaScript model of the program rules for tests/demo (does not execute solmandate.so) + ELF check
 ├── mcp/server.mjs            # Model Context Protocol (MCP) JSON-RPC 2.0 server
 ├── public/

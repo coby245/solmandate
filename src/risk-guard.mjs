@@ -4,7 +4,10 @@
  * Pre-signing risk intelligence firewall before an AI agent executes an x402 / SPL payment:
  * 1. Birdeye Token & Market Guard (compatible with Birdeye MCP Server output & public-api.birdeye.so):
  *    - Blocks tokens with active freeze authority or suspicious low liquidity / extreme slippage vs quote.
- * 2. Solscan Account & Mint Intelligence (compatible with pro-api.solscan.io v2.0 & on-chain SPL Mint fallback):
+ * 2. Solana RPC mint account (no key needed):
+ *    - Blocks a freeze authority or permanent delegate on a mint that is not allowlisted.
+ *      Birdeye's token_overview does not return these, and token_security needs a paid plan.
+ * 3. Solscan Account & Mint Intelligence (compatible with pro-api.solscan.io v2.0 & on-chain SPL Mint fallback):
  *    - Blocks mismatched token decimals.
  *
  * Fails closed: if a required source has no key, errors, times out, or returns incomplete
@@ -12,9 +15,10 @@
  * or SOLMANDATE_RISK_SOURCES; it is deliberately not an MCP tool argument.
  */
 
-export const RISK_SOURCES = ['birdeye', 'solscan'];
+export const RISK_SOURCES = ['birdeye', 'mint', 'solscan'];
+export const DEFAULT_RISK_RPC_URL = 'https://api.mainnet-beta.solana.com';
 
-/** "birdeye,solscan" (default) | a subset | "none". Unknown names throw, so a typo blocks. */
+/** "birdeye,mint,solscan" (default) | a subset | "none". Unknown names throw, so a typo blocks. */
 export function parseRiskSources(value = process.env.SOLMANDATE_RISK_SOURCES) {
   const text = String(value ?? '').trim().toLowerCase();
   if (!text) return [...RISK_SOURCES];
@@ -29,25 +33,62 @@ function assertRiskSources(sources) {
   return sources;
 }
 
-async function fetchJsonData(fetchImpl, label, url, headers, timeoutMs) {
+async function fetchJson(fetchImpl, label, url, init, timeoutMs) {
   let resp;
   try {
-    resp = await fetchImpl(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
+    resp = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
   } catch (err) {
     const why = err?.name === 'TimeoutError' ? `timed out after ${timeoutMs} ms` : 'request failed';
     return { error: `${label} ${why}` };
   }
   if (!resp.ok) return { error: `${label} returned HTTP ${resp.status}` };
-  let json;
   try {
-    json = await resp.json();
+    return { json: await resp.json() };
   } catch {
     return { error: `${label} returned an unreadable response` };
   }
+}
+
+async function fetchJsonData(fetchImpl, label, url, headers, timeoutMs) {
+  const { json, error } = await fetchJson(fetchImpl, label, url, { headers }, timeoutMs);
+  if (error) return { error };
   if (json?.success === false || !json?.data || typeof json.data !== 'object') {
     return { error: `${label} returned no data for this token` };
   }
   return { data: json.data };
+}
+
+/** Reads the SPL Token / Token-2022 mint account straight from Solana. */
+export async function fetchMintAccount({ tokenMint, rpcUrl, fetchImpl = globalThis.fetch, timeoutMs = 5000 }) {
+  const { json, error } = await fetchJson(
+    fetchImpl,
+    'Solana RPC',
+    rpcUrl,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0', id: 1, method: 'getAccountInfo', params: [tokenMint, { encoding: 'jsonParsed' }],
+      }),
+    },
+    timeoutMs
+  );
+  if (error) return { error };
+  const account = json?.result?.value;
+  const parsed = account?.data?.parsed;
+  const info = parsed?.info;
+  if (
+    !['spl-token', 'spl-token-2022'].includes(account?.data?.program) ||
+    parsed?.type !== 'mint' ||
+    !Number.isInteger(info?.decimals) ||
+    info.freezeAuthority === undefined
+  ) {
+    return { error: 'Solana RPC returned no token mint at this address' };
+  }
+  const delegate = (info.extensions || []).find((x) => x.extension === 'permanentDelegate')?.state?.delegate;
+  return {
+    data: { decimals: info.decimals, freezeAuthority: info.freezeAuthority, permanentDelegate: delegate || null },
+  };
 }
 
 export const KNOWN_SAFE_MINTS = new Set([
@@ -130,6 +171,9 @@ export async function runPreSignRiskCheck({
   birdeyeReport = null,
   birdeyeApiKey = process.env.BIRDEYE_API_KEY || '',
   solscanApiKey = process.env.SOLSCAN_API_KEY || '',
+  rpcUrl = process.env.SOLMANDATE_RISK_RPC_URL || DEFAULT_RISK_RPC_URL,
+  // Allowlisted mints are USDC, so a live price far from $1 is a depeg and blocks the payment.
+  quotedTokenPriceUsd = KNOWN_SAFE_MINTS.has(tokenMint) ? 1 : undefined,
   denylist = new Set(),
   fetchImpl = globalThis.fetch,
   requiredSources = parseRiskSources(),
@@ -191,7 +235,7 @@ export async function runPreSignRiskCheck({
           liquidityUsd: data.liquidity,
           source: 'birdeye-live-api',
         },
-        { tokenMint }
+        { tokenMint, quotedTokenPriceUsd }
       );
       checks.push('birdeye-live-api');
       if (!res.allowed) return { ...res, checks };
@@ -204,7 +248,25 @@ export async function runPreSignRiskCheck({
     checks.push('birdeye-skipped-by-operator');
   }
 
-  // 2. Solscan v2 token metadata.
+  // 2. Mint account on Solana: decimals and issuer powers over balances.
+  if (requiredSources.includes('mint')) {
+    const { data, error } = await fetchMintAccount({ tokenMint, rpcUrl, fetchImpl, timeoutMs });
+    if (error) return block(error);
+    checks.push('solana-mint-account');
+    const reasons = [];
+    if (data.decimals !== decimals) {
+      reasons.push(`Token decimals mismatch: quote says ${decimals}, the mint has ${data.decimals}`);
+    }
+    if (!KNOWN_SAFE_MINTS.has(tokenMint)) {
+      if (data.freezeAuthority) reasons.push('Mint is not allowlisted and its issuer can freeze balances');
+      if (data.permanentDelegate) reasons.push('Mint is not allowlisted and a permanent delegate can move balances');
+    }
+    if (reasons.length) return { allowed: false, riskScore: 95, reasons, checks };
+  } else {
+    checks.push('mint-skipped-by-operator');
+  }
+
+  // 3. Solscan v2 token metadata.
   if (solscanApiKey) {
     const { data, error } = await fetchJsonData(
       fetchImpl,

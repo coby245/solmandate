@@ -20,6 +20,7 @@ import {
 } from '../src/sdk.mjs';
 import { LocalMandateSvm, verifyCompiledSbpfBinary } from '../src/local-svm.mjs';
 import { evaluateBirdeyeMcpReport, parseRiskSources, runPreSignRiskCheck } from '../src/risk-guard.mjs';
+import { challengeFromX402V2Quote, parseX402V2Quote } from '../src/x402-v2.mjs';
 import { createX402Challenge, verifyX402ChallengeBeforeSign } from '../src/x402-firewall.mjs';
 import { handleMcpRequest } from '../mcp/server.mjs';
 
@@ -468,7 +469,7 @@ test('6. Risk guard fails closed when risk data is missing, broken or forged', a
 
   const ok = await run(goodBirdeye, goodSolscan);
   assert.equal(ok.allowed, true);
-  assert.deepEqual(ok.checks, ['birdeye-live-api', 'solscan-v2-token-meta']);
+  assert.deepEqual(ok.checks, ['birdeye-live-api', 'mint-skipped-by-operator', 'solscan-v2-token-meta']);
 
   const networkDown = async () => { throw new TypeError('fetch failed'); };
   const hang = ({ signal }) =>
@@ -509,13 +510,13 @@ test('6. Risk guard fails closed when risk data is missing, broken or forged', a
     );
   }
 
-  assert.deepEqual(parseRiskSources(''), ['birdeye', 'solscan']);
+  assert.deepEqual(parseRiskSources(''), ['birdeye', 'mint', 'solscan']);
   assert.deepEqual(parseRiskSources('none'), []);
   assert.throws(() => parseRiskSources('birdeye,solscn'));
   const optedOut = await run(goodBirdeye, goodSolscan, {
     birdeyeApiKey: '', solscanApiKey: '', requiredSources: [],
   });
-  assert.deepEqual(optedOut.checks, ['birdeye-skipped-by-operator', 'solscan-skipped-by-operator']);
+  assert.deepEqual(optedOut.checks, ['birdeye-skipped-by-operator', 'mint-skipped-by-operator', 'solscan-skipped-by-operator']);
 });
 
 test('7. MCP tools block by default without API keys, and the caller cannot opt out', async () => {
@@ -558,4 +559,78 @@ test('MCP server answers over stdio when its path contains a space', () => {
     fs.unlinkSync(path.join(copy, 'node_modules')); // remove the link first, never its target
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('8. Mint account check blocks issuer powers, wrong decimals and unreadable RPC data', async () => {
+  const usdc = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+  const other = Keypair.generate().publicKey.toBase58();
+  const mintBody = (info, program = 'spl-token') => ({
+    result: { value: { data: { program, parsed: { type: 'mint', info: { decimals: 6, freezeAuthority: null, ...info } } } } },
+  });
+  const run = (tokenMint, body, extra = {}) =>
+    runPreSignRiskCheck({
+      tokenMint, merchant: other, amountAtomic: 1n, birdeyeApiKey: '', solscanApiKey: '',
+      requiredSources: ['mint'], fetchImpl: async () => new Response(JSON.stringify(body)), ...extra,
+    });
+
+  assert.equal((await run(other, mintBody({}))).allowed, true);
+  assert.equal((await run(usdc, mintBody({ freezeAuthority: other }))).allowed, true);
+  assert.match((await run(other, mintBody({ freezeAuthority: other }))).reasons[0], /freeze balances/);
+  const delegated = mintBody({ extensions: [{ extension: 'permanentDelegate', state: { delegate: other } }] }, 'spl-token-2022');
+  assert.match((await run(other, delegated)).reasons[0], /permanent delegate/);
+  assert.match((await run(usdc, mintBody({ decimals: 9 }))).reasons[0], /decimals mismatch/);
+  for (const bad of [{}, { result: { value: null } }, { error: { code: 429 } }, mintBody({}, 'system'), mintBody({ freezeAuthority: undefined })]) {
+    assert.equal((await run(other, bad)).code, 'RiskDataUnavailable');
+  }
+
+  // A live USDC price far from $1 blocks the payment.
+  const depeg = await run(usdc, { success: true, data: { price: 0.9, liquidity: 5_000_000 } }, {
+    birdeyeApiKey: 'test', requiredSources: ['birdeye'],
+  });
+  assert.equal(depeg.allowed, false);
+  assert.match(depeg.reasons[0], /price drift/);
+});
+
+test('9. A recorded Birdeye x402 V2 quote is read exactly and altered quotes are refused', async () => {
+  const { requestUrl, header } = JSON.parse(
+    fs.readFileSync(new URL('./fixtures/birdeye-x402-quote.json', import.meta.url), 'utf8')
+  );
+  const tokenMint = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+  const accept = parseX402V2Quote({ header, requestUrl, tokenMint });
+  assert.equal(accept.amount, '3000');
+
+  const quote = JSON.parse(Buffer.from(header, 'base64').toString('utf8'));
+  const altered = (change) => {
+    const q = structuredClone(quote);
+    change(q);
+    return () => parseX402V2Quote({ header: Buffer.from(JSON.stringify(q)).toString('base64'), requestUrl, tokenMint });
+  };
+  assert.throws(altered((q) => { q.x402Version = 1; }), /Unsupported x402 version/);
+  assert.throws(altered((q) => { q.resource.url = q.resource.url.replace('token_overview', 'price'); }), /different resource/);
+  assert.throws(altered((q) => { q.resource.url = 'https://evil.example/'; }), /different resource/);
+  assert.throws(altered((q) => { q.accepts[0].network = 'solana:devnet'; }), /no exact payment/);
+  assert.throws(altered((q) => { q.accepts[0].asset = q.accepts[0].payTo; }), /no exact payment/);
+  assert.throws(altered((q) => { q.accepts[0].amount = '3e3'; }), /positive integer/);
+  assert.throws(altered((q) => { q.accepts[0].payTo = 'nobody'; }));
+  assert.throws(() => parseX402V2Quote({ header: 'not json', requestUrl, tokenMint }), /base64 JSON/);
+
+  const toChallenge = (a) => challengeFromX402V2Quote({
+    accept: a, requestUrl, paymentId: 'pay_test_0123456789', currentSlot: 1000,
+  });
+  assert.equal(toChallenge(accept).expirySlot, 1150);
+  assert.throws(() => challengeFromX402V2Quote({ accept, requestUrl, paymentId: 'x', currentSlot: 1 }), /payment identifier/);
+
+  const owner = Keypair.generate().publicKey.toBase58();
+  const [vaultPda] = deriveVaultPda(owner, owner, tokenMint);
+  const verify = (a) => verifyX402ChallengeBeforeSign({
+    challenge: toChallenge(a), vaultPda: vaultPda.toBase58(), currentSlot: 1000,
+    riskOptions: { birdeyeApiKey: '', solscanApiKey: '', requiredSources: [] },
+    vaultState: {
+      paused: false, tokenMint, merchants: [accept.payTo],
+      perTxCap: 10_000n, dailyCap: 1_000_000n, requireApprovalAbove: 10_000n, spentToday: 0n,
+    },
+  });
+  assert.equal((await verify(accept)).ok, true);
+  assert.equal((await verify({ ...accept, amount: '3000000' })).code, 'PerTxCapExceeded');
+  assert.equal((await verify({ ...accept, payTo: owner })).code, 'MerchantNotAllowed');
 });
