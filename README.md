@@ -11,6 +11,51 @@
 
 ---
 
+## Try It in 5 Minutes
+
+Needs Node.js 22 or newer. No API keys, no Rust, no real money.
+
+**1. In the browser.** Open https://solmandate.pages.dev and press the scenario buttons. This is a simulator and sends no transactions.
+
+**2. On your machine.**
+
+```bash
+git clone https://github.com/coby245/solmandate
+cd solmandate
+npm install
+npm test
+npm run demo:serve
+```
+
+Then open http://localhost:4402. `pnpm` works too.
+
+**3. On Solana Devnet, against the deployed program.**
+
+```bash
+npm run devnet:try
+```
+
+The first run creates a throwaway wallet in `.keys/` (git-ignored) and prints its address. Fund it with Devnet SOL at https://faucet.solana.com, then run the command again. If you already have a funded Devnet wallet, set `SOLMANDATE_TRY_KEYPAIR` to its keypair JSON file instead. It creates a vault you own, sends one allowed payment, then sends an over-limit payment and a repeated invoice that the program must reject. Every step prints a Solscan link.
+
+**4. As an MCP server.** Add this to the MCP config of Claude Desktop, Cursor or another MCP client, using the full path to your clone:
+
+```json
+{
+  "mcpServers": {
+    "solmandate": {
+      "command": "node",
+      "args": ["/full/path/to/solmandate/mcp/server.mjs"]
+    }
+  }
+}
+```
+
+On Windows, write the path with forward slashes, e.g. `C:/code/solmandate/mcp/server.mjs`. Ask your agent to "list SolMandate errors" to confirm it is connected. The tools derive addresses and check quotes; they do not sign or send payments. Without API keys, the risk and quote checks answer "blocked" by design. To try them with test tokens only, add `"env": { "SOLMANDATE_RISK_SOURCES": "none" }` next to `args`.
+
+**Tell us how it went:** [open a feedback issue](https://github.com/coby245/solmandate/issues/new/choose). Getting stuck is useful feedback too.
+
+---
+
 ## Key Capabilities
 
 1. **On-Chain SBPF `PolicyVault` PDA (`424` bytes, Anchor-compatible 8-byte discriminators + IDL)**:
@@ -49,6 +94,7 @@ solmandate/
 ├── scripts/
 │   ├── build-sbf.ps1         # Windows-native Anza platform-tools v1.59 sbpfv3-solana-solana builder
 │   ├── deploy-devnet.mjs     # Pure Node.js Upgradeable BPF Loader deployer (no WSL/solana-cli needed)
+│   ├── devnet-try.mjs        # Tester script: your own vault on Devnet, no project keys needed
 │   ├── run-devnet-e2e.mjs    # Live Solana Devnet E2E proof & Solscan evidence generator
 │   └── serve-demo.mjs        # Local Judge Cockpit server (http://localhost:4402)
 └── test/solmandate.test.mjs  # End-to-end automated verification suite
@@ -56,17 +102,12 @@ solmandate/
 
 ---
 
-## Quick Start
+## Rebuild the Program (optional)
+
+`target/deploy/solmandate.so` is the same binary that was deployed to Devnet (SHA-256 below), so tests and the demo run without a Rust toolchain. To rebuild it on Windows, install Anza platform-tools v1.59, set `SOLMANDATE_TOOLCHAIN` to the folder that contains `platform-tools`, and run:
 
 ```powershell
-# 1. Run automated E2E + security tests
-pnpm test
-
-# 2. Rebuild Solana SBPF binary (target/deploy/solmandate.so)
-pnpm run build:sbf
-
-# 3. Launch Interactive Judge Cockpit & Pitch Deck (http://localhost:4402)
-pnpm run demo:serve
+npm run build:sbf
 ```
 
 ### Live Solana Devnet Proof (`solana-core 4.5.0` · SBPFv3)

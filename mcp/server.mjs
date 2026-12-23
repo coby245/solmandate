@@ -8,7 +8,9 @@
  * domain-separated x402 quote commitments, and runtime PDA anti-replay.
  */
 
+import fs from 'node:fs';
 import readline from 'node:readline';
+import { pathToFileURL } from 'node:url';
 import {
   DEFAULT_PROGRAM_ID,
   MANDATE_ERRORS,
@@ -101,6 +103,10 @@ export async function handleMcpRequest(req) {
     };
   }
 
+  if (method === 'ping') {
+    return { jsonrpc: '2.0', id, result: {} };
+  }
+
   if (method === 'tools/list') {
     return { jsonrpc: '2.0', id, result: { tools: MCP_TOOLS } };
   }
@@ -184,7 +190,8 @@ export async function handleMcpRequest(req) {
   };
 }
 
-if (import.meta.url === `file:///${process.argv[1]?.replace(/\\/g, '/')}`) {
+// Works for paths with spaces, symlinks, and Windows, macOS and Linux.
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   const rl = readline.createInterface({ input: process.stdin, terminal: false });
   rl.on('line', async (line) => {
     const trimmed = line.trim();

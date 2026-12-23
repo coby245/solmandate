@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Keypair, Transaction } from '@solana/web3.js';
 import {
@@ -538,5 +540,22 @@ test('7. MCP tools block by default without API keys, and the caller cannot opt 
     assert.equal(payload.code, 'RiskDataUnavailable');
   } finally {
     names.forEach((n, i) => { if (saved[i] !== undefined) process.env[n] = saved[i]; });
+  }
+});
+
+test('MCP server answers over stdio when its path contains a space', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sol mandate '));
+  const copy = path.join(dir, 'repo copy');
+  try {
+    for (const name of ['mcp', 'src']) fs.cpSync(path.resolve(name), path.join(copy, name), { recursive: true });
+    fs.copyFileSync(path.resolve('package.json'), path.join(copy, 'package.json'));
+    fs.symlinkSync(path.resolve('node_modules'), path.join(copy, 'node_modules'), 'junction');
+    const run = spawnSync(process.execPath, [path.join(copy, 'mcp', 'server.mjs')], {
+      input: '{"jsonrpc":"2.0","id":1,"method":"ping"}\n', encoding: 'utf8', timeout: 20_000,
+    });
+    assert.deepEqual(JSON.parse(run.stdout), { jsonrpc: '2.0', id: 1, result: {} });
+  } finally {
+    fs.unlinkSync(path.join(copy, 'node_modules')); // remove the link first, never its target
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

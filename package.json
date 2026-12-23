@@ -9,6 +9,7 @@
     "test": "node --test test/*.test.mjs",
     "demo:serve": "node scripts/serve-demo.mjs",
     "devnet:deploy": "node scripts/deploy-devnet.mjs",
+    "devnet:try": "node scripts/devnet-try.mjs",
     "devnet:e2e": "node scripts/run-devnet-e2e.mjs"
   },
   "dependencies": {

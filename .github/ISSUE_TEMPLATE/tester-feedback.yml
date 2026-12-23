@@ -1,0 +1,42 @@
+name: Tester feedback
+description: Tell us what you tried, where you got stuck, and whether you would use this
+title: "Feedback: "
+body:
+  - type: markdown
+    attributes:
+      value: "This issue is public. Do not paste private keys, seed phrases or API keys."
+  - type: dropdown
+    id: tried
+    attributes:
+      label: What did you try?
+      multiple: true
+      options:
+        - Browser simulator
+        - Local demo and tests
+        - MCP server
+        - Devnet script
+    validations:
+      required: true
+  - type: textarea
+    id: building
+    attributes:
+      label: What are you building, and does your agent pay for anything today?
+  - type: textarea
+    id: stuck
+    attributes:
+      label: Where did you get stuck?
+      description: Include the command, the error, your OS and Node.js version.
+  - type: dropdown
+    id: use
+    attributes:
+      label: Would you use this in your own agent?
+      options:
+        - "Yes, as it is"
+        - "Yes, if something changes"
+        - "No"
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why, or what would have to change?

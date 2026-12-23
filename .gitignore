@@ -3,9 +3,12 @@ node_modules/
 .toolchain/
 .wrangler/
 wrangler.jsonc
-pnpm-workspace.yaml
 .npmrc
-target/
+programs/**/target/
+/target/*
+!/target/deploy/
+/target/deploy/*
+!/target/deploy/solmandate.so
 *.log
 .env
 videos/out/

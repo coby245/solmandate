@@ -1,7 +1,12 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$tc = 'D:\AI-HUB\san-giai-2027\superteam-winter-challenge\.toolchain'
+# Folder that holds Anza platform-tools v1.59 in a "platform-tools" subfolder.
+# Override with $env:SOLMANDATE_TOOLCHAIN. Default: ".toolchain" next to this repository.
+$tc = if ($env:SOLMANDATE_TOOLCHAIN) { $env:SOLMANDATE_TOOLCHAIN } else { Join-Path (Split-Path -Parent $root) '.toolchain' }
 $pt = "$tc\platform-tools"
+if (-not (Test-Path "$pt\rust\bin\cargo.exe")) {
+    throw "Anza platform-tools not found in $pt. Get v1.59 from https://github.com/anza-xyz/platform-tools/releases and set SOLMANDATE_TOOLCHAIN. You do not need this to run the tests or demo: target/deploy/solmandate.so is in the repository."
+}
 
 New-Item -ItemType Directory -Force -Path "$tc\cargo-home", "$tc\tmp", "$root\target\deploy" | Out-Null
 
